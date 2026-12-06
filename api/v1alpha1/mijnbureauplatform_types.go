@@ -10,6 +10,10 @@ import (
 
 // MijnBureauPlatformSpec defines the shared platform services.
 type MijnBureauPlatformSpec struct {
+	// Identity configures the shared Keycloak instance.
+	// +optional
+	Identity IdentitySpec `json:"identity,omitempty"`
+
 	// SharedServices configures platform-wide Collabora, ClamAV and LiveKit.
 	// +optional
 	SharedServices SharedServicesSpec `json:"sharedServices,omitempty"`

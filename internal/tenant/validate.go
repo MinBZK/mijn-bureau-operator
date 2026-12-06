@@ -10,7 +10,10 @@ import (
 	mijnbureauv1alpha1 "github.com/MinBZK/mijn-bureau-operator/api/v1alpha1"
 )
 
-const maxTenantNameLength = 46
+const (
+	maxTenantNameLength = 46
+	secretsModeExternal = "external"
+)
 
 var tenantNamePattern = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`)
 
@@ -25,7 +28,7 @@ func Validate(mb *mijnbureauv1alpha1.MijnBureau) error {
 	if mb.Spec.PlatformRef == "" {
 		return fmt.Errorf("spec.platformRef must not be empty")
 	}
-	if mb.Spec.Secrets.Mode == "external" {
+	if mb.Spec.Secrets.Mode == secretsModeExternal {
 		return fmt.Errorf("spec.secrets.mode external is not implemented yet")
 	}
 	return nil

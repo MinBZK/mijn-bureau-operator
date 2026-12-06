@@ -23,5 +23,9 @@ jobs:
         with:
           go-version-file: go.mod
 
+      - name: Install helm
+        run: |
+          wget -O - https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-4 | bash
+
       - name: Running Tests
         run: make test

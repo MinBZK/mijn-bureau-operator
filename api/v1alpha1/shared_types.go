@@ -130,6 +130,44 @@ type SecretsSpec struct {
 	Mode string `json:"mode,omitempty"`
 }
 
+// IdentitySpec configures tenant identity.
+type IdentitySpec struct {
+	// +optional
+	Keycloak KeycloakSpec `json:"keycloak,omitempty"`
+}
+
+// KeycloakSpec configures the shared Keycloak instance.
+// +kubebuilder:validation:XValidation:rule="!self.enabled || (has(self.url) && self.url.size() > 0 && has(self.adminSecretRef))",message="url and adminSecretRef are required when keycloak is enabled"
+type KeycloakSpec struct {
+	// Enabled provisions a realm for every tenant.
+	// +kubebuilder:default=false
+	// +optional
+	Enabled bool `json:"enabled,omitempty"`
+
+	// URL is the public Keycloak base URL, for example https://id.example.nl.
+	// +optional
+	URL string `json:"url,omitempty"`
+
+	// AdminSecretRef points at the admin password Secret.
+	// +optional
+	AdminSecretRef *SecretReference `json:"adminSecretRef,omitempty"`
+
+	// AdminUser is the Keycloak admin username.
+	// +kubebuilder:default=admin
+	// +optional
+	AdminUser string `json:"adminUser,omitempty"`
+
+	// AdminSecretKey is the key in the admin Secret.
+	// +kubebuilder:default=admin-password
+	// +optional
+	AdminSecretKey string `json:"adminSecretKey,omitempty"`
+
+	// RealmPrefix is prepended to the tenant name to form the realm.
+	// +kubebuilder:default=mb-
+	// +optional
+	RealmPrefix string `json:"realmPrefix,omitempty"`
+}
+
 // SharedServiceSpec configures a platform-wide shared service.
 type SharedServiceSpec struct {
 	// Enabled turns the shared service on.

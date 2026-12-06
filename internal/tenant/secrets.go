@@ -5,9 +5,12 @@ package tenant
 
 import (
 	"context"
+	"crypto/hmac"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
 	"fmt"
+	"strings"
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -44,6 +47,30 @@ func DesiredSeedSecret(mb *mijnbureauv1alpha1.MijnBureau) (*corev1.Secret, error
 			TenantSeedKey: []byte(base64.StdEncoding.EncodeToString(seed)),
 		},
 	}, nil
+}
+
+// ReadSeed returns the decoded tenant seed.
+func ReadSeed(ctx context.Context, c client.Client, mb *mijnbureauv1alpha1.MijnBureau) ([]byte, error) {
+	var secret corev1.Secret
+	if err := c.Get(ctx, types.NamespacedName{Name: TenantSeedSecretName, Namespace: ControlNamespace(mb.Name)}, &secret); err != nil {
+		return nil, fmt.Errorf("get tenant seed: %w", err)
+	}
+	encoded, ok := secret.Data[TenantSeedKey]
+	if !ok {
+		return nil, fmt.Errorf("tenant seed secret has no %q key", TenantSeedKey)
+	}
+	seed, err := base64.StdEncoding.DecodeString(string(encoded))
+	if err != nil {
+		return nil, fmt.Errorf("decode tenant seed: %w", err)
+	}
+	return seed, nil
+}
+
+// DeriveSecret produces a deterministic per-purpose secret from the tenant seed.
+func DeriveSecret(seed []byte, parts ...string) string {
+	mac := hmac.New(sha256.New, seed)
+	_, _ = mac.Write([]byte(strings.Join(parts, ":")))
+	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))[:32]
 }
 
 // EnsureSeedSecret creates the tenant seed once. It never rotates an existing

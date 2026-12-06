@@ -31,3 +31,6 @@ go.work
 
 # Release staging
 .release/
+
+# Embedded chart bundle, downloaded by `make charts`
+internal/charts/bundle/*.tgz

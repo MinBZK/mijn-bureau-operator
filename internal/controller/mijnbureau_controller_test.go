@@ -5,6 +5,7 @@ package controller
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -25,7 +26,26 @@ import (
 const (
 	testPresetMinimal     = "minimal"
 	testNamespaceAcmeDocs = "mb-acme-docs"
+	testKeycloakNamespace = "keycloak-system"
 )
+
+type fakeInstaller struct {
+	releases []string
+	values   map[string]map[string]any
+	failOn   string
+}
+
+func (f *fakeInstaller) InstallOrUpgrade(_ context.Context, namespace, releaseName, chartName string, values map[string]any) error {
+	if f.values == nil {
+		f.values = make(map[string]map[string]any)
+	}
+	f.releases = append(f.releases, namespace+"/"+releaseName+"/"+chartName)
+	f.values[releaseName] = values
+	if f.failOn != "" && releaseName == f.failOn {
+		return errors.New("install failed")
+	}
+	return nil
+}
 
 var _ = Describe("MijnBureau Controller", func() {
 	ctx := context.Background()
@@ -187,6 +207,117 @@ var _ = Describe("MijnBureau Controller", func() {
 		Expect(condition.Status).To(Equal(metav1.ConditionFalse))
 	})
 
+	It("installs the docs data plane and docs release", func() {
+		const name = "docsflow"
+		createTenant(name, mijnbureauv1alpha1.MijnBureauSpec{
+			Apps: mijnbureauv1alpha1.AppsSpec{Preset: testPresetMinimal},
+		})
+
+		installer := &fakeInstaller{}
+		reconciler := &MijnBureauReconciler{Client: k8sClient, Scheme: k8sClient.Scheme(), Helm: installer}
+		_, err := reconciler.Reconcile(ctx, reconcile.Request{NamespacedName: types.NamespacedName{Name: name}})
+		Expect(err).NotTo(HaveOccurred())
+
+		Expect(installer.releases).To(ConsistOf(
+			"mb-docsflow/docsflow-pg-credentials/cnpg-cluster-credentials",
+			"mb-docsflow/docsflow-pg/cluster",
+			"mb-docsflow/docsflow-seaweedfs/seaweedfs",
+			"mb-docsflow-docs/docs-valkey/valkey",
+			"mb-docsflow-docs/docs/docs",
+		))
+
+		mb := getTenant(name)
+		Expect(mb.Status.Phase).To(Equal(tenant.PhaseReady))
+		Expect(mb.Status.Endpoints).To(HaveKeyWithValue("docs", "https://docs.docsflow.example.nl"))
+
+		docsValues := installer.values["docs"]
+		backend, ok := docsValues["backend"].(map[string]any)
+		Expect(ok).To(BeTrue())
+		env, ok := backend["envVars"].(map[string]any)
+		Expect(ok).To(BeTrue())
+		Expect(env["DB_HOST"]).To(Equal("docsflow-pg-rw.mb-docsflow.svc.cluster.local"))
+		Expect(env["AWS_S3_ENDPOINT_URL"]).To(Equal("http://docsflow-seaweedfs.mb-docsflow.svc.cluster.local:8333"))
+	})
+
+	It("provisions the shared Keycloak realm and injects it into docs", func() {
+		const name = "kctest"
+
+		keycloakNamespace := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: testKeycloakNamespace}}
+		if err := k8sClient.Create(ctx, keycloakNamespace); err != nil && !apierrors.IsAlreadyExists(err) {
+			Expect(err).NotTo(HaveOccurred())
+		}
+		adminSecret := &corev1.Secret{
+			ObjectMeta: metav1.ObjectMeta{Name: "keycloak-admin", Namespace: testKeycloakNamespace},
+			Data:       map[string][]byte{"admin-password": []byte("admin-secret")},
+		}
+		if err := k8sClient.Create(ctx, adminSecret); err != nil && !apierrors.IsAlreadyExists(err) {
+			Expect(err).NotTo(HaveOccurred())
+		}
+		platform := &mijnbureauv1alpha1.MijnBureauPlatform{
+			ObjectMeta: metav1.ObjectMeta{Name: "keycloak-platform"},
+			Spec: mijnbureauv1alpha1.MijnBureauPlatformSpec{
+				Identity: mijnbureauv1alpha1.IdentitySpec{
+					Keycloak: mijnbureauv1alpha1.KeycloakSpec{
+						Enabled: true,
+						URL:     "https://id.example.nl",
+						AdminSecretRef: &mijnbureauv1alpha1.SecretReference{
+							Name:      "keycloak-admin",
+							Namespace: testKeycloakNamespace,
+						},
+					},
+				},
+			},
+		}
+		if err := k8sClient.Create(ctx, platform); err != nil && !apierrors.IsAlreadyExists(err) {
+			Expect(err).NotTo(HaveOccurred())
+		}
+
+		createTenant(name, mijnbureauv1alpha1.MijnBureauSpec{
+			Apps:        mijnbureauv1alpha1.AppsSpec{Preset: testPresetMinimal},
+			PlatformRef: "keycloak-platform",
+		})
+
+		installer := &fakeInstaller{}
+		reconciler := &MijnBureauReconciler{Client: k8sClient, Scheme: k8sClient.Scheme(), Helm: installer}
+		_, err := reconciler.Reconcile(ctx, reconcile.Request{NamespacedName: types.NamespacedName{Name: name}})
+		Expect(err).NotTo(HaveOccurred())
+
+		Expect(installer.releases).To(ContainElement("mb-kctest/kctest-keycloak-realm/keycloak-config-cli"))
+
+		var adminCopy corev1.Secret
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Name: "kctest-keycloak-admin", Namespace: "mb-kctest"}, &adminCopy)).To(Succeed())
+		Expect(adminCopy.Data).To(HaveKeyWithValue("admin-password", []byte("admin-secret")))
+
+		mb := getTenant(name)
+		condition := meta.FindStatusCondition(mb.Status.Conditions, tenant.ConditionIdentityReady)
+		Expect(condition).NotTo(BeNil())
+		Expect(condition.Status).To(Equal(metav1.ConditionTrue))
+
+		backend, ok := installer.values["docs"]["backend"].(map[string]any)
+		Expect(ok).To(BeTrue())
+		env, ok := backend["envVars"].(map[string]any)
+		Expect(ok).To(BeTrue())
+		Expect(env["OIDC_OP_JWKS_ENDPOINT"]).To(Equal("https://id.example.nl/realms/mb-kctest/protocol/openid-connect/certs"))
+	})
+
+	It("marks docs degraded when the docs release fails", func() {
+		const name = "docsfail"
+		createTenant(name, mijnbureauv1alpha1.MijnBureauSpec{
+			Apps: mijnbureauv1alpha1.AppsSpec{Preset: testPresetMinimal},
+		})
+
+		installer := &fakeInstaller{failOn: "docs"}
+		reconciler := &MijnBureauReconciler{Client: k8sClient, Scheme: k8sClient.Scheme(), Helm: installer}
+		_, err := reconciler.Reconcile(ctx, reconcile.Request{NamespacedName: types.NamespacedName{Name: name}})
+		Expect(err).To(HaveOccurred())
+
+		mb := getTenant(name)
+		Expect(mb.Status.Phase).To(Equal(tenant.PhaseDegraded))
+		condition := meta.FindStatusCondition(mb.Status.Conditions, tenant.ConditionDocsReady)
+		Expect(condition).NotTo(BeNil())
+		Expect(condition.Status).To(Equal(metav1.ConditionFalse))
+	})
+
 	It("does not create a namespace for a shared service", func() {
 		const name = "eta"
 		createTenant(name, mijnbureauv1alpha1.MijnBureauSpec{
@@ -279,7 +410,7 @@ var _ = Describe("MijnBureau Controller", func() {
 	})
 
 	AfterEach(func() {
-		names := []string{"acme", "delta", "seedling", "beta", "gamma", "eta", "epsilon", "zeta"}
+		names := []string{"acme", "delta", "seedling", "beta", "gamma", "eta", "epsilon", "zeta", "docsflow", "docsfail", "kctest"}
 		for _, name := range names {
 			var mb mijnbureauv1alpha1.MijnBureau
 			if err := k8sClient.Get(ctx, types.NamespacedName{Name: name}, &mb); err != nil {

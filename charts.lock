@@ -1,0 +1,15 @@
+# Chart bundle embedded in the operator image.
+#
+# Run `make charts` to download these charts from the OCI registry. The
+# downloaded .tgz files are ignored by git; this lock file is the source of
+# truth for the bundle version.
+registry: oci://ghcr.io/minbzk/charts
+charts:
+  docs: 0.1.0
+  cluster: 0.6.0
+  cnpg-cluster-credentials: 0.1.0
+  seaweedfs: 0.1.0
+  valkey: 0.1.0
+  nginx: 0.1.0
+  keycloakx: 0.1.0
+  keycloak-config-cli: 0.1.0

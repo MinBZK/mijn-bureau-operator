@@ -17,13 +17,13 @@ const (
 	psaRestricted  = "restricted"
 
 	// LabelTenant marks all namespaces owned by a tenant.
-	LabelTenant = "mijnbureau.nl/tenant"
+	LabelTenant = "mijnbureau.overheid.nl/tenant"
 
 	// LabelApp marks the app a namespace belongs to.
-	LabelApp = "mijnbureau.nl/app"
+	LabelApp = "mijnbureau.overheid.nl/app"
 
 	// LabelService marks a dedicated service namespace.
-	LabelService = "mijnbureau.nl/service"
+	LabelService = "mijnbureau.overheid.nl/service"
 
 	// LabelManagedBy identifies the owning operator.
 	LabelManagedBy = "app.kubernetes.io/managed-by"

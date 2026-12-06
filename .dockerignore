@@ -9,3 +9,7 @@
 # Re-include Go module files
 !go.mod
 !go.sum
+
+# Re-include the embedded chart bundle
+!internal/charts/bundle/
+!internal/charts/bundle/*

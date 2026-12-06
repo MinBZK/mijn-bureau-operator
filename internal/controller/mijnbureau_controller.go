@@ -5,7 +5,9 @@ package controller
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -21,25 +23,37 @@ import (
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 
 	mijnbureauv1alpha1 "github.com/MinBZK/mijn-bureau-operator/api/v1alpha1"
+	"github.com/MinBZK/mijn-bureau-operator/internal/helm"
 	"github.com/MinBZK/mijn-bureau-operator/internal/tenant"
 )
 
-const tenantFinalizer = "mijnbureau.nl/tenant-cleanup"
+const tenantFinalizer = "mijnbureau.overheid.nl/tenant-cleanup"
 
 // MijnBureauReconciler reconciles a MijnBureau tenant.
 type MijnBureauReconciler struct {
 	client.Client
 	Scheme *runtime.Scheme
+	Helm   helm.Installer
 }
 
-// +kubebuilder:rbac:groups=mijnbureau.nl,resources=mijnbureaus,verbs=get;list;watch;create;update;patch;delete
-// +kubebuilder:rbac:groups=mijnbureau.nl,resources=mijnbureaus/status,verbs=get;update;patch
-// +kubebuilder:rbac:groups=mijnbureau.nl,resources=mijnbureaus/finalizers,verbs=update
+// +kubebuilder:rbac:groups=mijnbureau.overheid.nl,resources=mijnbureaus,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=mijnbureau.overheid.nl,resources=mijnbureaus/status,verbs=get;update;patch
+// +kubebuilder:rbac:groups=mijnbureau.overheid.nl,resources=mijnbureaus/finalizers,verbs=update
 // +kubebuilder:rbac:groups="",resources=namespaces,verbs=get;list;watch;create;update;patch;delete
-// +kubebuilder:rbac:groups="",resources=secrets,verbs=get;list;watch;create;update;patch;delete
-// +kubebuilder:rbac:groups="",resources=resourcequotas,verbs=get;list;watch;create;update;patch;delete
-// +kubebuilder:rbac:groups="",resources=limitranges,verbs=get;list;watch;create;update;patch;delete
-// +kubebuilder:rbac:groups=networking.k8s.io,resources=networkpolicies,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups="",resources=secrets;configmaps;services;serviceaccounts;persistentvolumeclaims,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups="",resources=resourcequotas;limitranges,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=apps,resources=deployments;statefulsets;daemonsets;replicasets,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=batch,resources=jobs;cronjobs,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=autoscaling,resources=horizontalpodautoscalers,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=policy,resources=poddisruptionbudgets,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=networking.k8s.io,resources=networkpolicies;ingresses,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=rbac.authorization.k8s.io,resources=roles;rolebindings,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=postgresql.cnpg.io,resources=clusters;databases;backups;scheduledbackups;poolers;imagecatalogs;clusterimagecatalogs,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=gateway.networking.k8s.io,resources=httproutes;gateways,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=cert-manager.io,resources=certificates,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=monitoring.coreos.com,resources=servicemonitors;prometheusrules,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=velero.io,resources=schedules,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=storage.k8s.io,resources=storageclasses,verbs=get;list;watch
 // +kubebuilder:rbac:groups="",resources=events,verbs=create;patch
 
 // Reconcile provisions one tenant.
@@ -111,6 +125,10 @@ func (r *MijnBureauReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 	}
 	tenant.SetCondition(&mb, tenant.ConditionSecretsReady, metav1.ConditionTrue, "SecretsReady", "tenant seed secret exists")
 
+	if err := r.ensureDocs(ctx, &mb, &platform); err != nil {
+		return ctrl.Result{}, err
+	}
+
 	mb.Status.Namespaces = namespaces
 	mb.Status.ObservedGeneration = mb.Generation
 	tenant.SetReady(&mb)
@@ -120,6 +138,133 @@ func (r *MijnBureauReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 
 	log.Info("tenant reconciled", "namespaces", len(namespaces), "phase", mb.Status.Phase)
 	return ctrl.Result{}, nil
+}
+
+func (r *MijnBureauReconciler) ensureDocs(ctx context.Context, mb *mijnbureauv1alpha1.MijnBureau, platform *mijnbureauv1alpha1.MijnBureauPlatform) error {
+	if r.Helm == nil {
+		tenant.SetCondition(mb, tenant.ConditionIdentityReady, metav1.ConditionTrue, "Skipped", "Helm installer is not configured")
+		tenant.SetCondition(mb, tenant.ConditionDataPlaneReady, metav1.ConditionTrue, "Skipped", "Helm installer is not configured")
+		tenant.SetCondition(mb, tenant.ConditionDocsReady, metav1.ConditionTrue, "Skipped", "Helm installer is not configured")
+		return nil
+	}
+
+	if !slices.Contains(tenant.EnabledApps(mb), "docs") {
+		tenant.SetCondition(mb, tenant.ConditionIdentityReady, metav1.ConditionTrue, "NotRequired", "docs is disabled")
+		tenant.SetCondition(mb, tenant.ConditionDataPlaneReady, metav1.ConditionTrue, "NotRequired", "docs is disabled")
+		tenant.SetCondition(mb, tenant.ConditionDocsReady, metav1.ConditionTrue, "NotRequired", "docs is disabled")
+		return nil
+	}
+
+	seed, err := tenant.ReadSeed(ctx, r.Client, mb)
+	if err != nil {
+		return r.failDocs(ctx, mb, tenant.ConditionDataPlaneReady, "SeedError", err)
+	}
+	secrets := tenant.DeriveDocsSecrets(mb, seed)
+	control := tenant.ControlNamespace(mb.Name)
+	docsNamespace := tenant.AppNamespace(mb.Name, "docs")
+
+	dataPlane := []struct {
+		namespace   string
+		releaseName string
+		chartName   string
+		values      map[string]any
+	}{
+		{
+			namespace:   control,
+			releaseName: tenant.PGClusterName(mb) + "-credentials",
+			chartName:   "cnpg-cluster-credentials",
+			values:      tenant.DocsCredentialsValues(mb, secrets),
+		},
+		{
+			namespace:   control,
+			releaseName: tenant.PGClusterName(mb),
+			chartName:   "cluster",
+			values:      tenant.DocsClusterValues(mb),
+		},
+		{
+			namespace:   control,
+			releaseName: tenant.SeaweedFSName(mb),
+			chartName:   "seaweedfs",
+			values:      tenant.DocsSeaweedFSValues(mb, secrets),
+		},
+		{
+			namespace:   docsNamespace,
+			releaseName: "docs-valkey",
+			chartName:   "valkey",
+			values:      tenant.DocsValkeyValues(secrets),
+		},
+	}
+
+	for _, release := range dataPlane {
+		if err := r.Helm.InstallOrUpgrade(ctx, release.namespace, release.releaseName, release.chartName, release.values); err != nil {
+			return r.failDocs(ctx, mb, tenant.ConditionDataPlaneReady, "HelmError", err)
+		}
+	}
+	tenant.SetCondition(mb, tenant.ConditionDataPlaneReady, metav1.ConditionTrue, "DataPlaneReady", "PostgreSQL, Valkey and object storage are installed")
+
+	if err := r.ensureKeycloakRealm(ctx, mb, platform, secrets); err != nil {
+		return err
+	}
+
+	if err := r.Helm.InstallOrUpgrade(ctx, docsNamespace, "docs", "docs", tenant.DocsValues(mb, secrets, platform)); err != nil {
+		return r.failDocs(ctx, mb, tenant.ConditionDocsReady, "HelmError", err)
+	}
+	tenant.SetCondition(mb, tenant.ConditionDocsReady, metav1.ConditionTrue, "DocsReady", "docs release is installed")
+	if mb.Status.Endpoints == nil {
+		mb.Status.Endpoints = map[string]string{}
+	}
+	mb.Status.Endpoints["docs"] = "https://" + tenant.DocsHost(mb)
+	return nil
+}
+
+func (r *MijnBureauReconciler) ensureKeycloakRealm(ctx context.Context, mb *mijnbureauv1alpha1.MijnBureau, platform *mijnbureauv1alpha1.MijnBureauPlatform, secrets tenant.DocsSecrets) error {
+	if !platform.Spec.Identity.Keycloak.Enabled {
+		tenant.SetCondition(mb, tenant.ConditionIdentityReady, metav1.ConditionTrue, "NotRequired", "shared Keycloak is disabled")
+		return nil
+	}
+	if platform.Spec.Identity.Keycloak.URL == "" || platform.Spec.Identity.Keycloak.AdminSecretRef == nil {
+		return r.failDocs(ctx, mb, tenant.ConditionIdentityReady, "KeycloakNotConfigured", errors.New("keycloak URL and adminSecretRef are required"))
+	}
+
+	ref := platform.Spec.Identity.Keycloak.AdminSecretRef
+	var adminSecret corev1.Secret
+	if err := r.Get(ctx, types.NamespacedName{Name: ref.Name, Namespace: ref.Namespace}, &adminSecret); err != nil {
+		return r.failDocs(ctx, mb, tenant.ConditionIdentityReady, "KeycloakAdminSecretError", err)
+	}
+	adminPassword, ok := adminSecret.Data[tenant.KeycloakAdminSecretKey(platform)]
+	if !ok {
+		return r.failDocs(ctx, mb, tenant.ConditionIdentityReady, "KeycloakAdminSecretError",
+			fmt.Errorf("secret %s/%s has no %q key", ref.Namespace, ref.Name, tenant.KeycloakAdminSecretKey(platform)))
+	}
+
+	desiredSecret := tenant.DesiredKeycloakAdminSecret(mb, string(adminPassword))
+	secret := &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: desiredSecret.Name, Namespace: desiredSecret.Namespace},
+	}
+	if _, err := controllerutil.CreateOrUpdate(ctx, r.Client, secret, func() error {
+		secret.Labels = desiredSecret.Labels
+		secret.Type = desiredSecret.Type
+		secret.StringData = desiredSecret.StringData
+		return nil
+	}); err != nil {
+		return r.failDocs(ctx, mb, tenant.ConditionIdentityReady, "KeycloakAdminSecretError", err)
+	}
+
+	if err := r.Helm.InstallOrUpgrade(ctx, tenant.ControlNamespace(mb.Name), mb.Name+"-keycloak-realm", "keycloak-config-cli", tenant.KeycloakRealmValues(mb, secrets, platform)); err != nil {
+		return r.failDocs(ctx, mb, tenant.ConditionIdentityReady, "KeycloakRealmError", err)
+	}
+	tenant.SetCondition(mb, tenant.ConditionIdentityReady, metav1.ConditionTrue, "IdentityReady", "Keycloak realm is imported")
+	return nil
+}
+
+func (r *MijnBureauReconciler) failDocs(ctx context.Context, mb *mijnbureauv1alpha1.MijnBureau, conditionType, reason string, err error) error {
+	tenant.SetCondition(mb, conditionType, metav1.ConditionFalse, reason, err.Error())
+	tenant.SetDegraded(mb, reason, err.Error())
+	mb.Status.ObservedGeneration = mb.Generation
+	if statusErr := r.Status().Update(ctx, mb); statusErr != nil {
+		return statusErr
+	}
+	return err
 }
 
 func (r *MijnBureauReconciler) ensureNamespaces(ctx context.Context, mb *mijnbureauv1alpha1.MijnBureau, namespaces []string) error {

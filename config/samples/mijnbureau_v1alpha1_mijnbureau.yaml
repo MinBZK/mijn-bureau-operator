@@ -1,4 +1,4 @@
-apiVersion: mijnbureau.nl/v1alpha1
+apiVersion: mijnbureau.overheid.nl/v1alpha1
 kind: MijnBureau
 metadata:
   name: acme
@@ -7,7 +7,7 @@ spec:
   domain: acme.example.nl
   platformRef: default
   apps:
-    preset: full
+    preset: minimal
   deletionPolicy: Retain
   services:
     collabora:

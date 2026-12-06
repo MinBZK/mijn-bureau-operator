@@ -53,6 +53,9 @@ linters:
           - dupl
           - lll
         path: internal/*
+      - linters:
+          - goconst
+        path: internal/tenant/docs.go
     paths:
       - third_party$
       - builtin$

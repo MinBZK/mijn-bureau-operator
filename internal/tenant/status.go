@@ -23,6 +23,12 @@ const (
 	ConditionNetworkPoliciesReady = "NetworkPoliciesReady"
 	// ConditionSecretsReady reports whether the tenant seed exists.
 	ConditionSecretsReady = "SecretsReady"
+	// ConditionIdentityReady reports whether the tenant Keycloak realm exists.
+	ConditionIdentityReady = "IdentityReady"
+	// ConditionDataPlaneReady reports whether PostgreSQL, Valkey and object storage exist.
+	ConditionDataPlaneReady = "DataPlaneReady"
+	// ConditionDocsReady reports whether the docs release is ready.
+	ConditionDocsReady = "DocsReady"
 	// ConditionReady is the aggregate readiness condition.
 	ConditionReady = "Ready"
 )
@@ -41,6 +47,9 @@ var readinessConditions = []string{
 	ConditionQuotasReady,
 	ConditionNetworkPoliciesReady,
 	ConditionSecretsReady,
+	ConditionIdentityReady,
+	ConditionDataPlaneReady,
+	ConditionDocsReady,
 }
 
 // SetCondition updates one status condition.

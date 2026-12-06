@@ -27,6 +27,13 @@ jobs:
         with:
           go-version-file: go.mod
 
+      - name: Install helm
+        run: |
+          wget -O - https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-4 | bash
+
+      - name: Pull chart bundle
+        run: make charts
+
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
@@ -59,10 +66,6 @@ jobs:
 
       - name: Sign image
         run: cosign sign --yes "${{ env.IMAGE }}@${{ steps.build.outputs.digest }}"
-
-      - name: Install helm
-        run: |
-          wget -O - https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-4 | bash
 
       - name: Package chart
         run: |

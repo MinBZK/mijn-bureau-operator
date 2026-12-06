@@ -23,7 +23,9 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/webhook"
 
 	mijnbureauv1alpha1 "github.com/MinBZK/mijn-bureau-operator/api/v1alpha1"
+	"github.com/MinBZK/mijn-bureau-operator/internal/charts"
 	"github.com/MinBZK/mijn-bureau-operator/internal/controller"
+	helmclient "github.com/MinBZK/mijn-bureau-operator/internal/helm"
 	// +kubebuilder:scaffold:imports
 )
 
@@ -165,9 +167,16 @@ func main() {
 		os.Exit(1)
 	}
 
+	bundle, err := charts.Load()
+	if err != nil {
+		setupLog.Error(err, "Failed to load the embedded chart bundle; run `make charts` before building")
+		os.Exit(1)
+	}
+
 	if err := (&controller.MijnBureauReconciler{
 		Client: mgr.GetClient(),
 		Scheme: mgr.GetScheme(),
+		Helm:   helmclient.NewClient(bundle),
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "Failed to create controller", "controller", "mijnbureau")
 		os.Exit(1)

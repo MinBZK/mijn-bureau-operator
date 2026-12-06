@@ -25,9 +25,9 @@ type MijnBureauPlatformReconciler struct {
 	Scheme *runtime.Scheme
 }
 
-// +kubebuilder:rbac:groups=mijnbureau.nl,resources=mijnbureauplatforms,verbs=get;list;watch;create;update;patch;delete
-// +kubebuilder:rbac:groups=mijnbureau.nl,resources=mijnbureauplatforms/status,verbs=get;update;patch
-// +kubebuilder:rbac:groups=mijnbureau.nl,resources=mijnbureauplatforms/finalizers,verbs=update
+// +kubebuilder:rbac:groups=mijnbureau.overheid.nl,resources=mijnbureauplatforms,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=mijnbureau.overheid.nl,resources=mijnbureauplatforms/status,verbs=get;update;patch
+// +kubebuilder:rbac:groups=mijnbureau.overheid.nl,resources=mijnbureauplatforms/finalizers,verbs=update
 // +kubebuilder:rbac:groups="",resources=events,verbs=create;patch
 
 // Reconcile validates the platform configuration. Shared service workloads are

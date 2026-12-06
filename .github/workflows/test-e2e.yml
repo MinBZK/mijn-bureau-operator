@@ -32,5 +32,9 @@ jobs:
       - name: Verify kind installation
         run: kind version
 
+      - name: Install helm
+        run: |
+          wget -O - https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-4 | bash
+
       - name: Running Test e2e
         run: make test-e2e

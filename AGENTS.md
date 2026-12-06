@@ -5,13 +5,16 @@
 ```text
 api/v1alpha1/                 CRD types, markers, deepcopy
 cmd/main.go                   manager entrypoint
+internal/charts/              embedded chart bundle loader
+internal/helm/                Helm SDK installer
 internal/controller/          reconcilers
-internal/tenant/              desired namespaces, quotas, policies, secrets
+internal/tenant/              desired namespaces, quotas, policies, secrets, values
 config/crd/bases/             generated CRDs
 config/rbac/role.yaml         generated RBAC
 config/samples/               example resources
 charts/mijn-bureau-operator/  install chart
 test/e2e/                     Kind e2e tests
+charts.lock                   pinned chart bundle
 ```
 
 ## Critical rules
@@ -28,6 +31,7 @@ test/e2e/                     Kind e2e tests
 ## Required checks
 
 ```bash
+make charts
 make manifests generate
 make test
 make lint
@@ -36,15 +40,27 @@ helm lint charts/mijn-bureau-operator
 helm template mijn-bureau-operator charts/mijn-bureau-operator
 ```
 
-`make test` downloads envtest binaries on first use.
+`make test` downloads envtest binaries and the chart bundle on first use. It
+requires `helm` and registry access. The embedded chart bundle is ignored by
+git; `make build`, `make test` and `make docker-build` run `make charts`.
 
 ## API changes
 
 1. Edit `api/v1alpha1/*_types.go`.
-2. Run `make manifests generate`.
+2. Run `make manifests generate`. This also copies the CRDs into the Helm chart.
 3. Run `make test`.
 4. Update `config/samples/` and `docs/design.md` when the public shape changes.
-5. Copy the regenerated CRDs to `charts/mijn-bureau-operator/crds/`.
+5. When RBAC markers change, update
+   `charts/mijn-bureau-operator/templates/clusterrole.yaml` from
+   `config/rbac/role.yaml`.
+
+## Chart bundle
+
+- Update `charts.lock` when a chart version changes.
+- Run `make charts` before building the image.
+- Never commit `internal/charts/bundle/*.tgz`.
+- The Helm installer uses the operator service account, so RBAC must cover every
+  resource the charts create.
 
 ## Conventions
 
@@ -52,6 +68,6 @@ helm template mijn-bureau-operator charts/mijn-bureau-operator
 - Gitmoji commit titles with a scope, for example
   `✨(tenant): add namespace quotas`.
 - DCO sign-off on every commit.
-- Keep tenant resources labeled with `mijnbureau.nl/tenant`.
+- Keep tenant resources labeled with `mijnbureau.overheid.nl/tenant`.
 - Do not put secrets in logs, status, or the CR spec.
 - New behaviour must remain opt-in for downstream installs.

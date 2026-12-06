@@ -4,9 +4,9 @@ kind: CustomResourceDefinition
 metadata:
   annotations:
     controller-gen.kubebuilder.io/version: v0.21.0
-  name: mijnbureaus.mijnbureau.nl
+  name: mijnbureaus.mijnbureau.overheid.nl
 spec:
-  group: mijnbureau.nl
+  group: mijnbureau.overheid.nl
   names:
     categories:
     - mijnbureau

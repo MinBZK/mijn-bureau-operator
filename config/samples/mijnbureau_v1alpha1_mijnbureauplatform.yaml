@@ -1,8 +1,21 @@
-apiVersion: mijnbureau.nl/v1alpha1
+apiVersion: mijnbureau.overheid.nl/v1alpha1
 kind: MijnBureauPlatform
 metadata:
   name: default
 spec:
+  # Shared Keycloak is an existing platform service. When enabled, the operator
+  # creates one realm per tenant and imports the Docs client.
+  identity:
+    keycloak:
+      enabled: false
+      url: https://id.example.nl
+      adminSecretRef:
+        name: keycloak-admin
+        namespace: keycloak
+      adminUser: admin
+      adminSecretKey: admin-password
+      realmPrefix: mb-
+
   sharedServices:
     collabora:
       enabled: false

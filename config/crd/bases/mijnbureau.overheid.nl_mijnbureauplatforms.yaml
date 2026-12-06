@@ -4,9 +4,9 @@ kind: CustomResourceDefinition
 metadata:
   annotations:
     controller-gen.kubebuilder.io/version: v0.21.0
-  name: mijnbureauplatforms.mijnbureau.nl
+  name: mijnbureauplatforms.mijnbureau.overheid.nl
 spec:
-  group: mijnbureau.nl
+  group: mijnbureau.overheid.nl
   names:
     categories:
     - mijnbureau
@@ -53,6 +53,53 @@ spec:
           spec:
             description: MijnBureauPlatformSpec defines the shared platform services.
             properties:
+              identity:
+                description: Identity configures the shared Keycloak instance.
+                properties:
+                  keycloak:
+                    description: KeycloakSpec configures the shared Keycloak instance.
+                    properties:
+                      adminSecretKey:
+                        default: admin-password
+                        description: AdminSecretKey is the key in the admin Secret.
+                        type: string
+                      adminSecretRef:
+                        description: AdminSecretRef points at the admin password Secret.
+                        properties:
+                          name:
+                            minLength: 1
+                            type: string
+                          namespace:
+                            minLength: 1
+                            type: string
+                        required:
+                        - name
+                        - namespace
+                        type: object
+                      adminUser:
+                        default: admin
+                        description: AdminUser is the Keycloak admin username.
+                        type: string
+                      enabled:
+                        default: false
+                        description: Enabled provisions a realm for every tenant.
+                        type: boolean
+                      realmPrefix:
+                        default: mb-
+                        description: RealmPrefix is prepended to the tenant name to
+                          form the realm.
+                        type: string
+                      url:
+                        description: URL is the public Keycloak base URL, for example
+                          https://id.example.nl.
+                        type: string
+                    type: object
+                    x-kubernetes-validations:
+                    - message: url and adminSecretRef are required when keycloak is
+                        enabled
+                      rule: '!self.enabled || (has(self.url) && self.url.size() >
+                        0 && has(self.adminSecretRef))'
+                type: object
               sharedServices:
                 description: SharedServices configures platform-wide Collabora, ClamAV
                   and LiveKit.

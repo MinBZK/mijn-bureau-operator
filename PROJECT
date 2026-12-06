@@ -3,7 +3,7 @@
 # and allow the plugins properly work.
 # More info: https://book.kubebuilder.io/reference/project-config.html
 cliVersion: 4.15.0
-domain: nl
+domain: overheid.nl
 layout:
 - go.kubebuilder.io/v4
 projectName: mijn-bureau-operator
@@ -13,7 +13,7 @@ resources:
     crdVersion: v1
     namespaced: false
   controller: true
-  domain: nl
+  domain: overheid.nl
   group: mijnbureau
   kind: MijnBureau
   path: github.com/MinBZK/mijn-bureau-operator/api/v1alpha1
@@ -22,7 +22,7 @@ resources:
     crdVersion: v1
     namespaced: false
   controller: true
-  domain: nl
+  domain: overheid.nl
   group: mijnbureau
   kind: MijnBureauPlatform
   path: github.com/MinBZK/mijn-bureau-operator/api/v1alpha1
