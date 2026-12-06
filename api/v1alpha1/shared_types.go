@@ -1,0 +1,193 @@
+// SPDX-License-Identifier: EUPL-1.2
+// Copyright 2026.
+
+package v1alpha1
+
+// ServiceMode controls where a supporting service runs.
+// +kubebuilder:validation:Enum=dedicated;shared;external
+type ServiceMode string
+
+const (
+	// ServiceModeDedicated runs the service inside the tenant.
+	ServiceModeDedicated ServiceMode = "dedicated"
+	// ServiceModeShared uses the platform-wide shared instance.
+	ServiceModeShared ServiceMode = "shared"
+	// ServiceModeExternal uses an endpoint managed outside the operator.
+	ServiceModeExternal ServiceMode = "external"
+)
+
+// RecordingMode controls where LiveKit recordings are written.
+// +kubebuilder:validation:Enum=tenantEgress;sharedEgress;sharedBucket;disabled
+type RecordingMode string
+
+const (
+	// RecordingModeTenantEgress runs a tenant-scoped Egress deployment.
+	// This is only safe when the LiveKit server is dedicated.
+	RecordingModeTenantEgress RecordingMode = "tenantEgress"
+	// RecordingModeSharedEgress uses the platform Egress pool and passes the
+	// tenant's S3 output in each request.
+	RecordingModeSharedEgress RecordingMode = "sharedEgress"
+	// RecordingModeSharedBucket writes to a shared bucket under a tenant prefix.
+	RecordingModeSharedBucket RecordingMode = "sharedBucket"
+	// RecordingModeDisabled disables recordings.
+	RecordingModeDisabled RecordingMode = "disabled"
+)
+
+// SecretReference points at a Secret in a namespace.
+type SecretReference struct {
+	// +kubebuilder:validation:MinLength=1
+	Name string `json:"name"`
+
+	// +kubebuilder:validation:MinLength=1
+	Namespace string `json:"namespace"`
+}
+
+// ServiceSpec configures a supporting service.
+// +kubebuilder:validation:XValidation:rule="self.mode != 'external' || (has(self.endpoint) && self.endpoint.size() > 0)",message="endpoint is required when mode is external"
+type ServiceSpec struct {
+	// Mode is dedicated, shared, or external.
+	// +kubebuilder:default=dedicated
+	// +optional
+	Mode ServiceMode `json:"mode,omitempty"`
+
+	// Endpoint is the service URL or host:port used in external mode.
+	// +optional
+	Endpoint string `json:"endpoint,omitempty"`
+
+	// CredentialsSecretRef points at credentials for external mode.
+	// +optional
+	CredentialsSecretRef *SecretReference `json:"credentialsSecretRef,omitempty"`
+}
+
+// RecordingSpec configures LiveKit recording output.
+type RecordingSpec struct {
+	// +kubebuilder:default=tenantEgress
+	// +optional
+	Mode RecordingMode `json:"mode,omitempty"`
+}
+
+// LiveKitServiceSpec configures LiveKit for a tenant.
+// +kubebuilder:validation:XValidation:rule="!(self.mode == 'shared' && self.recording.mode == 'tenantEgress')",message="livekit.recording.mode tenantEgress requires livekit.mode dedicated"
+type LiveKitServiceSpec struct {
+	ServiceSpec `json:",inline"`
+
+	// Recording configures how recordings are written.
+	// +optional
+	Recording RecordingSpec `json:"recording,omitempty"`
+}
+
+// ServicesSpec configures the supporting services shared by several apps.
+type ServicesSpec struct {
+	// +optional
+	Collabora ServiceSpec `json:"collabora,omitempty"`
+
+	// +optional
+	ClamAV ServiceSpec `json:"clamav,omitempty"`
+
+	// +optional
+	LiveKit LiveKitServiceSpec `json:"livekit,omitempty"`
+}
+
+// AppOverride enables or disables a single app from the preset.
+type AppOverride struct {
+	// +optional
+	Enabled *bool `json:"enabled,omitempty"`
+}
+
+// AppsSpec selects the app preset and applies per-app overrides.
+type AppsSpec struct {
+	// Preset selects the initial app set.
+	// +kubebuilder:validation:Enum=full;collaboration;minimal
+	// +kubebuilder:default=full
+	// +optional
+	Preset string `json:"preset,omitempty"`
+
+	// Overrides enables or disables individual apps.
+	// +optional
+	Overrides map[string]AppOverride `json:"overrides,omitempty"`
+}
+
+// ResourceSpec selects the per-namespace resource profile.
+type ResourceSpec struct {
+	// +kubebuilder:validation:Enum=small;medium;large
+	// +kubebuilder:default=medium
+	// +optional
+	Profile string `json:"profile,omitempty"`
+}
+
+// RBACSpec configures tenant-scoped RBAC.
+type RBACSpec struct {
+	// TenantAdmins receives admin access in every tenant namespace.
+	// +optional
+	TenantAdmins []string `json:"tenantAdmins,omitempty"`
+}
+
+// SecretsSpec controls how tenant secrets are produced.
+type SecretsSpec struct {
+	// +kubebuilder:validation:Enum=generated;external
+	// +kubebuilder:default=generated
+	// +optional
+	Mode string `json:"mode,omitempty"`
+}
+
+// SharedServiceSpec configures a platform-wide shared service.
+type SharedServiceSpec struct {
+	// Enabled turns the shared service on.
+	// +kubebuilder:default=false
+	// +optional
+	Enabled bool `json:"enabled,omitempty"`
+
+	// Mode is managed or external.
+	// +kubebuilder:validation:Enum=managed;external;disabled
+	// +kubebuilder:default=managed
+	// +optional
+	Mode string `json:"mode,omitempty"`
+
+	// Namespace is where the operator installs the shared service.
+	// +optional
+	Namespace string `json:"namespace,omitempty"`
+
+	// Endpoint is the public or in-cluster endpoint.
+	// +optional
+	Endpoint string `json:"endpoint,omitempty"`
+
+	// Replicas is the desired replica count.
+	// +kubebuilder:validation:Minimum=0
+	// +optional
+	Replicas *int32 `json:"replicas,omitempty"`
+}
+
+// TURNSpec configures the shared LiveKit TURN server.
+type TURNSpec struct {
+	// +kubebuilder:default=false
+	// +optional
+	Enabled bool `json:"enabled,omitempty"`
+}
+
+// LiveKitSharedServiceSpec configures the platform LiveKit instance.
+type LiveKitSharedServiceSpec struct {
+	SharedServiceSpec `json:",inline"`
+
+	// Recording configures the platform recording output mode.
+	// +optional
+	Recording RecordingSpec `json:"recording,omitempty"`
+
+	// LoadBalancerIPs pins one external IP per LiveKit shard.
+	// +optional
+	LoadBalancerIPs []string `json:"loadBalancerIPs,omitempty"`
+
+	// +optional
+	TURN TURNSpec `json:"turn,omitempty"`
+}
+
+// SharedServicesSpec configures all platform-wide shared services.
+type SharedServicesSpec struct {
+	// +optional
+	Collabora SharedServiceSpec `json:"collabora,omitempty"`
+
+	// +optional
+	ClamAV SharedServiceSpec `json:"clamav,omitempty"`
+
+	// +optional
+	LiveKit LiveKitSharedServiceSpec `json:"livekit,omitempty"`
+}

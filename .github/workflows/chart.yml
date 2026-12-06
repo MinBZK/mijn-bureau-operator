@@ -1,0 +1,28 @@
+name: Chart
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  chart:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Install helm
+        run: |
+          wget -O - https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-4 | bash
+
+      - name: Lint chart
+        run: helm lint charts/mijn-bureau-operator
+
+      - name: Render chart
+        run: helm template mijn-bureau-operator charts/mijn-bureau-operator
+
+      - name: Package chart
+        run: helm package charts/mijn-bureau-operator --destination /tmp/chart

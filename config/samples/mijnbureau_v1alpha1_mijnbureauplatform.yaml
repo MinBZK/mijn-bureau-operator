@@ -1,0 +1,12 @@
+apiVersion: mijnbureau.nl/v1alpha1
+kind: MijnBureauPlatform
+metadata:
+  name: default
+spec:
+  sharedServices:
+    collabora:
+      enabled: false
+    clamav:
+      enabled: false
+    livekit:
+      enabled: false

@@ -1,0 +1,15 @@
+apiVersion: v2
+name: mijn-bureau-operator
+description: Multi-tenant MijnBureau operator
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+home: https://github.com/MinBZK/mijn-bureau-operator
+sources:
+  - https://github.com/MinBZK/mijn-bureau-operator
+maintainers:
+  - name: mijn-bureau-operator
+    url: https://github.com/MinBZK/mijn-bureau-operator
+annotations:
+  category: Infrastructure
+  licenses: EUPL-1.2

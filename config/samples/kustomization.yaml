@@ -1,0 +1,5 @@
+## Append samples of your project ##
+resources:
+- mijnbureau_v1alpha1_mijnbureau.yaml
+- mijnbureau_v1alpha1_mijnbureauplatform.yaml
+# +kubebuilder:scaffold:manifestskustomizesamples

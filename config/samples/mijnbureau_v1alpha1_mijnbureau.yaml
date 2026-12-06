@@ -1,0 +1,24 @@
+apiVersion: mijnbureau.nl/v1alpha1
+kind: MijnBureau
+metadata:
+  name: acme
+spec:
+  displayName: Gemeente Acme
+  domain: acme.example.nl
+  platformRef: default
+  apps:
+    preset: full
+  deletionPolicy: Retain
+  services:
+    collabora:
+      mode: dedicated
+    clamav:
+      mode: dedicated
+    livekit:
+      mode: dedicated
+      recording:
+        mode: tenantEgress
+  resources:
+    profile: medium
+  secrets:
+    mode: generated
