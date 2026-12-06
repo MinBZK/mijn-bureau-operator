@@ -42,8 +42,15 @@ A tenant defaults to:
 - The `.tgz` files are ignored by git and embedded with `//go:embed`.
 - The operator image is built after `make charts`; the release workflow does
   this automatically.
-- The Helm SDK installs the charts with the operator service account. The
-  operator ClusterRole therefore includes the resources the charts create.
+- The Helm SDK installs the charts as a per-tenant ServiceAccount. The operator
+  creates `<tenant>-helm` plus a Role and RoleBinding in every tenant namespace.
+- The operator ClusterRole only creates namespaces, RBAC, quotas, network
+  policies, secrets, and read-only readiness resources. It cannot write
+  workloads, CNPG, or application resources directly.
+- Helm uses `KubeAsUser` impersonation. The operator ServiceAccount has
+  `impersonate` on serviceaccounts.
+- A release is skipped when the chart version and values hash label match, so
+  readiness requeues do not re-run Helm hooks or migrations.
 
 ## Identity
 
@@ -188,9 +195,14 @@ For shared LiveKit, recordings use one of:
 7. Generate the tenant seed Secret once.
 8. Derive per-app secrets from the tenant seed.
 9. Install PostgreSQL credentials, the CNPG cluster, SeaweedFS, and Valkey.
-10. Import the Keycloak realm and Docs client when shared Keycloak is enabled.
-11. Install the Docs release and record its endpoint.
-12. Report conditions and phase.
+10. Wait for the CNPG `Cluster` Ready condition before continuing.
+11. Import the Keycloak realm and Docs client when shared Keycloak is enabled.
+12. Install the Docs release.
+13. Wait for every Docs Deployment to be available.
+14. Record the endpoint and report conditions and phase.
+
+While waiting, the controller requeues after 15 or 30 seconds. The Helm client
+skips unchanged releases, so the wait does not re-run migrations or hooks.
 
 Conditions: `PlatformReady`, `ConfigurationValid`, `NamespacesReady`,
 `QuotasReady`, `ServiceAccountsReady`, `NetworkPoliciesReady`,
@@ -209,8 +221,10 @@ Shared service registration is the next milestone.
 ## Security
 
 - Tenant secrets are derived from a per-tenant seed and never shared.
-- The operator has a dedicated ClusterRole with the namespaced resources the
-  charts create. It is not cluster-admin.
+- Helm runs as a per-tenant ServiceAccount through impersonation. The operator
+  ClusterRole is not cluster-admin and cannot write application workloads.
+- The e2e suite provisions a tenant with Docs disabled and checks namespaces,
+  network policies, token automount, and tenant Helm RBAC.
 - Tenants get a separate seed; there is no global master password.
 - The Keycloak admin password is copied into the tenant namespace only for the
   realm import Job and deleted after the attempt.

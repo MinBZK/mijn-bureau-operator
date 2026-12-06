@@ -9,13 +9,25 @@ rules:
   - ''
   resources:
   - configmaps
+  verbs:
+  - delete
+  - get
+  - list
+  - watch
+- apiGroups:
+  - ''
+  resources:
+  - events
+  verbs:
+  - create
+  - patch
+- apiGroups:
+  - ''
+  resources:
   - limitranges
   - namespaces
-  - persistentvolumeclaims
   - resourcequotas
   - secrets
-  - serviceaccounts
-  - services
   verbs:
   - create
   - delete
@@ -27,74 +39,23 @@ rules:
 - apiGroups:
   - ''
   resources:
-  - events
+  - serviceaccounts
   verbs:
   - create
+  - delete
+  - get
+  - impersonate
+  - list
   - patch
+  - update
+  - watch
 - apiGroups:
   - apps
   resources:
-  - daemonsets
   - deployments
-  - replicasets
-  - statefulsets
   verbs:
-  - create
-  - delete
   - get
   - list
-  - patch
-  - update
-  - watch
-- apiGroups:
-  - autoscaling
-  resources:
-  - horizontalpodautoscalers
-  verbs:
-  - create
-  - delete
-  - get
-  - list
-  - patch
-  - update
-  - watch
-- apiGroups:
-  - batch
-  resources:
-  - cronjobs
-  - jobs
-  verbs:
-  - create
-  - delete
-  - get
-  - list
-  - patch
-  - update
-  - watch
-- apiGroups:
-  - cert-manager.io
-  resources:
-  - certificates
-  verbs:
-  - create
-  - delete
-  - get
-  - list
-  - patch
-  - update
-  - watch
-- apiGroups:
-  - gateway.networking.k8s.io
-  resources:
-  - gateways
-  - httproutes
-  verbs:
-  - create
-  - delete
-  - get
-  - list
-  - patch
-  - update
   - watch
 - apiGroups:
   - mijnbureau.overheid.nl
@@ -126,35 +87,9 @@ rules:
   - patch
   - update
 - apiGroups:
-  - monitoring.coreos.com
-  resources:
-  - prometheusrules
-  - servicemonitors
-  verbs:
-  - create
-  - delete
-  - get
-  - list
-  - patch
-  - update
-  - watch
-- apiGroups:
   - networking.k8s.io
   resources:
-  - ingresses
   - networkpolicies
-  verbs:
-  - create
-  - delete
-  - get
-  - list
-  - patch
-  - update
-  - watch
-- apiGroups:
-  - policy
-  resources:
-  - poddisruptionbudgets
   verbs:
   - create
   - delete
@@ -166,46 +101,16 @@ rules:
 - apiGroups:
   - postgresql.cnpg.io
   resources:
-  - backups
-  - clusterimagecatalogs
   - clusters
-  - databases
-  - imagecatalogs
-  - poolers
-  - scheduledbackups
   verbs:
-  - create
-  - delete
   - get
   - list
-  - patch
-  - update
   - watch
 - apiGroups:
   - rbac.authorization.k8s.io
   resources:
   - rolebindings
   - roles
-  verbs:
-  - create
-  - delete
-  - get
-  - list
-  - patch
-  - update
-  - watch
-- apiGroups:
-  - storage.k8s.io
-  resources:
-  - storageclasses
-  verbs:
-  - get
-  - list
-  - watch
-- apiGroups:
-  - velero.io
-  resources:
-  - schedules
   verbs:
   - create
   - delete

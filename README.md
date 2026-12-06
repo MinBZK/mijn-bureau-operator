@@ -28,6 +28,10 @@ Shared Collabora, ClamAV, and LiveKit registration is the next milestone.
 - One control namespace per tenant: `mb-<tenant>`.
 - Dedicated Collabora, ClamAV, and LiveKit namespaces by default.
 - Charts are embedded in the operator image from a pinned OCI bundle.
+- Helm runs as a per-tenant `ServiceAccount` through impersonation, with a
+  namespaced Role limited to the chart resources.
+- The operator ClusterRole only creates namespaces, RBAC, quotas, policies and
+  secrets. It cannot write workloads, CNPG, or application Secrets directly.
 - Shared Keycloak is external. The operator creates realms and clients.
 
 See [docs/design.md](docs/design.md) for the full model.
@@ -165,6 +169,12 @@ quotas, network policies, secrets, identity, data plane, and Docs.
 - The operator chart includes a NetworkPolicy and a PodDisruptionBudget.
 - Use a dedicated Keycloak admin account with realm-management rights, not the
   master admin.
+- Helm runs as a per-tenant identity, so a chart cannot exceed the tenant Role.
+- `DataPlaneReady` and `DocsReady` follow real CNPG and Deployment readiness.
+- Helm releases are skipped when the chart version and values hash are
+  unchanged, so readiness requeues do not re-run migrations.
+- The e2e suite provisions a tenant with Docs disabled and checks namespaces,
+  network policies, token automount, and tenant Helm RBAC.
 
 ## Deletion
 

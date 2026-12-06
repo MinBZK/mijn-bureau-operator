@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -256,16 +257,101 @@ var _ = Describe("Manager", Ordered, func() {
 		})
 
 		// +kubebuilder:scaffold:e2e-webhooks-checks
+	})
 
-		// TODO: Customize the e2e test suite with scenarios specific to your project.
-		// Consider applying sample/CR(s) and check their status and/or verifying
-		// the reconciliation by using the metrics, i.e.:
-		// metricsOutput, err := getMetricsOutput()
-		// Expect(err).NotTo(HaveOccurred(), "Failed to retrieve logs from curl pod")
-		// Expect(metricsOutput).To(ContainSubstring(
-		//    fmt.Sprintf(`controller_runtime_reconcile_total{controller="%s",result="success"} 1`,
-		//    strings.ToLower(<Kind>),
-		// ))
+	Context("Tenant", func() {
+		It("provisions tenant scaffolding without application charts", func() {
+			applyManifest := func(manifest string) {
+				cmd := exec.Command("kubectl", "apply", "-f", "-")
+				cmd.Stdin = strings.NewReader(manifest)
+				output, err := cmd.CombinedOutput()
+				Expect(err).NotTo(HaveOccurred(), string(output))
+			}
+
+			DeferCleanup(func() {
+				_ = exec.Command("kubectl", "delete", "mijnbureau", "smoke", "--ignore-not-found").Run()
+				_ = exec.Command("kubectl", "delete", "mijnbureauplatform", "default", "--ignore-not-found").Run()
+			})
+
+			applyManifest(`
+apiVersion: mijnbureau.overheid.nl/v1alpha1
+kind: MijnBureauPlatform
+metadata:
+  name: default
+spec:
+  sharedServices:
+    collabora:
+      enabled: false
+    clamav:
+      enabled: false
+    livekit:
+      enabled: false
+`)
+
+			applyManifest(`
+apiVersion: mijnbureau.overheid.nl/v1alpha1
+kind: MijnBureau
+metadata:
+  name: smoke
+spec:
+  domain: smoke.example.nl
+  platformRef: default
+  deletionPolicy: Retain
+  apps:
+    preset: minimal
+    overrides:
+      docs:
+        enabled: false
+`)
+
+			By("waiting for the tenant to become ready")
+			Eventually(func(g Gomega) {
+				cmd := exec.Command("kubectl", "get", "mijnbureau", "smoke", "-o", "jsonpath={.status.phase}")
+				out, err := utils.Run(cmd)
+				g.Expect(err).NotTo(HaveOccurred())
+				g.Expect(out).To(Equal("Ready"))
+			}, 2*time.Minute, 2*time.Second).Should(Succeed())
+
+			By("checking the tenant namespaces")
+			for _, tenantNamespace := range []string{
+				"mb-smoke",
+				"mb-smoke-bureaublad",
+				"mb-smoke-drive",
+				"mb-smoke-collabora",
+				"mb-smoke-clamav",
+				"mb-smoke-livekit",
+			} {
+				cmd := exec.Command("kubectl", "get", "namespace", tenantNamespace)
+				_, err := utils.Run(cmd)
+				Expect(err).NotTo(HaveOccurred(), "missing namespace %s", tenantNamespace)
+			}
+
+			By("checking baseline network policies")
+			cmd := exec.Command("kubectl", "get", "networkpolicy", "allow-tenant", "-n", "mb-smoke-bureaublad")
+			_, err := utils.Run(cmd)
+			Expect(err).NotTo(HaveOccurred())
+			cmd = exec.Command("kubectl", "get", "networkpolicy", "allow-https", "-n", "mb-smoke-bureaublad")
+			_, err = utils.Run(cmd)
+			Expect(err).To(HaveOccurred(), "allow-https must not exist")
+
+			By("checking the default ServiceAccount token automount")
+			cmd = exec.Command("kubectl", "get", "serviceaccount", "default", "-n", "mb-smoke-bureaublad",
+				"-o", "jsonpath={.automountServiceAccountToken}")
+			out, err := utils.Run(cmd)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(out).To(Equal("false"))
+
+			By("checking the tenant Helm identity")
+			cmd = exec.Command("kubectl", "get", "serviceaccount", "smoke-helm", "-n", "mb-smoke")
+			_, err = utils.Run(cmd)
+			Expect(err).NotTo(HaveOccurred())
+			cmd = exec.Command("kubectl", "get", "role", "smoke-helm", "-n", "mb-smoke-bureaublad")
+			_, err = utils.Run(cmd)
+			Expect(err).NotTo(HaveOccurred())
+			cmd = exec.Command("kubectl", "get", "rolebinding", "smoke-helm", "-n", "mb-smoke-bureaublad")
+			_, err = utils.Run(cmd)
+			Expect(err).NotTo(HaveOccurred())
+		})
 	})
 })
 

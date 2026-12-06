@@ -8,8 +8,10 @@ linters:
     - depguard
     - dupl
     - errcheck
+    - errorlint
     - ginkgolinter
     - goconst
+    - gosec
     - gocyclo
     - govet
     - ineffassign
@@ -57,6 +59,12 @@ linters:
       - linters:
           - goconst
         path: internal/tenant/docs.go
+      - linters:
+          - goconst
+        path: internal/tenant/helm_rbac.go
+      - linters:
+          - gosec
+        path: test/
     paths:
       - third_party$
       - builtin$

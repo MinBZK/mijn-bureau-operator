@@ -21,6 +21,8 @@ const (
 	ConditionQuotasReady = "QuotasReady"
 	// ConditionServiceAccountsReady reports whether default ServiceAccounts disable token automount.
 	ConditionServiceAccountsReady = "ServiceAccountsReady"
+	// ConditionHelmRBACReady reports whether the per-tenant Helm identity exists.
+	ConditionHelmRBACReady = "HelmRBACReady"
 	// ConditionNetworkPoliciesReady reports whether baseline policies exist.
 	ConditionNetworkPoliciesReady = "NetworkPoliciesReady"
 	// ConditionSecretsReady reports whether the tenant seed exists.
@@ -48,6 +50,7 @@ var readinessConditions = []string{
 	ConditionNamespacesReady,
 	ConditionQuotasReady,
 	ConditionServiceAccountsReady,
+	ConditionHelmRBACReady,
 	ConditionNetworkPoliciesReady,
 	ConditionSecretsReady,
 	ConditionIdentityReady,

@@ -23,7 +23,7 @@ import (
 
 const (
 	// TenantSeedSecretName holds the per-tenant secret seed.
-	TenantSeedSecretName = "mijnbureau-tenant-seed"
+	TenantSeedSecretName = "mijnbureau-tenant-seed" //nolint:gosec // Secret name, not a credential.
 
 	// TenantSeedKey is the key inside the seed Secret.
 	TenantSeedKey = "seed"

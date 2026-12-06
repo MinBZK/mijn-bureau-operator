@@ -11,11 +11,15 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 
+	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
+	rbacv1 "k8s.io/api/rbac/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
@@ -29,19 +33,37 @@ const (
 	testKeycloakNamespace     = "keycloak-system"
 	testPlatformDefault       = "default"
 	testDefaultServiceAccount = "default"
+	testHelmServiceAccount    = "acme-helm"
+	testDocsApp               = "docs"
+	testControlNamespace      = "mb-acme"
 )
 
 type fakeInstaller struct {
-	releases []string
-	values   map[string]map[string]any
-	failOn   string
+	releases          []string
+	impersonatedUsers []string
+	values            map[string]map[string]any
+	failOn            string
 }
 
-func (f *fakeInstaller) InstallOrUpgrade(_ context.Context, namespace, releaseName, chartName string, values map[string]any) error {
+type fakeReadiness struct {
+	cnpgReady bool
+	docsReady bool
+}
+
+func (f fakeReadiness) CNPGReady(_ context.Context, _ *mijnbureauv1alpha1.MijnBureau) (bool, string, error) {
+	return f.cnpgReady, "", nil
+}
+
+func (f fakeReadiness) DocsWorkloadsReady(_ context.Context, _ *mijnbureauv1alpha1.MijnBureau) (bool, string, error) {
+	return f.docsReady, "", nil
+}
+
+func (f *fakeInstaller) InstallOrUpgrade(_ context.Context, namespace, releaseName, chartName, impersonateUser string, values map[string]any) error {
 	if f.values == nil {
 		f.values = make(map[string]map[string]any)
 	}
 	f.releases = append(f.releases, namespace+"/"+releaseName+"/"+chartName)
+	f.impersonatedUsers = append(f.impersonatedUsers, impersonateUser)
 	f.values[releaseName] = values
 	if f.failOn != "" && releaseName == f.failOn {
 		return errors.New("install failed")
@@ -118,7 +140,7 @@ var _ = Describe("MijnBureau Controller", func() {
 		var namespace corev1.Namespace
 		Expect(k8sClient.Get(ctx, types.NamespacedName{Name: testNamespaceAcmeDocs}, &namespace)).To(Succeed())
 		Expect(namespace.Labels).To(HaveKeyWithValue(tenant.LabelTenant, name))
-		Expect(namespace.Labels).To(HaveKeyWithValue(tenant.LabelApp, "docs"))
+		Expect(namespace.Labels).To(HaveKeyWithValue(tenant.LabelApp, testDocsApp))
 		Expect(namespace.Labels).To(HaveKeyWithValue("pod-security.kubernetes.io/enforce", "restricted"))
 
 		var quota corev1.ResourceQuota
@@ -141,6 +163,18 @@ var _ = Describe("MijnBureau Controller", func() {
 		Expect(k8sClient.Get(ctx, types.NamespacedName{Name: testDefaultServiceAccount, Namespace: testNamespaceAcmeDocs}, &serviceAccount)).To(Succeed())
 		Expect(serviceAccount.AutomountServiceAccountToken).NotTo(BeNil())
 		Expect(*serviceAccount.AutomountServiceAccountToken).To(BeFalse())
+
+		var helmServiceAccount corev1.ServiceAccount
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Name: testHelmServiceAccount, Namespace: testControlNamespace}, &helmServiceAccount)).To(Succeed())
+		var helmRole rbacv1.Role
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Name: testHelmServiceAccount, Namespace: testNamespaceAcmeDocs}, &helmRole)).To(Succeed())
+		var helmRoleBinding rbacv1.RoleBinding
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Name: testHelmServiceAccount, Namespace: testNamespaceAcmeDocs}, &helmRoleBinding)).To(Succeed())
+		Expect(helmRoleBinding.Subjects).To(ContainElement(rbacv1.Subject{
+			Kind:      rbacv1.ServiceAccountKind,
+			Name:      testHelmServiceAccount,
+			Namespace: testControlNamespace,
+		}))
 
 		var seed corev1.Secret
 		Expect(k8sClient.Get(ctx, types.NamespacedName{Name: tenant.TenantSeedSecretName, Namespace: "mb-acme"}, &seed)).To(Succeed())
@@ -224,7 +258,7 @@ var _ = Describe("MijnBureau Controller", func() {
 		})
 
 		installer := &fakeInstaller{}
-		reconciler := &MijnBureauReconciler{Client: k8sClient, Scheme: k8sClient.Scheme(), Helm: installer}
+		reconciler := &MijnBureauReconciler{Client: k8sClient, Scheme: k8sClient.Scheme(), Helm: installer, Readiness: fakeReadiness{cnpgReady: true, docsReady: true}}
 		_, err := reconciler.Reconcile(ctx, reconcile.Request{NamespacedName: types.NamespacedName{Name: name}})
 		Expect(err).NotTo(HaveOccurred())
 
@@ -235,12 +269,19 @@ var _ = Describe("MijnBureau Controller", func() {
 			"mb-docsflow-docs/docs-valkey/valkey",
 			"mb-docsflow-docs/docs/docs",
 		))
+		Expect(installer.impersonatedUsers).To(ConsistOf(
+			"system:serviceaccount:mb-docsflow:docsflow-helm",
+			"system:serviceaccount:mb-docsflow:docsflow-helm",
+			"system:serviceaccount:mb-docsflow:docsflow-helm",
+			"system:serviceaccount:mb-docsflow:docsflow-helm",
+			"system:serviceaccount:mb-docsflow:docsflow-helm",
+		))
 
 		mb := getTenant(name)
 		Expect(mb.Status.Phase).To(Equal(tenant.PhaseReady))
-		Expect(mb.Status.Endpoints).To(HaveKeyWithValue("docs", "https://docs.docsflow.example.nl"))
+		Expect(mb.Status.Endpoints).To(HaveKeyWithValue(testDocsApp, "https://docs.docsflow.example.nl"))
 
-		docsValues := installer.values["docs"]
+		docsValues := installer.values[testDocsApp]
 		backend, ok := docsValues["backend"].(map[string]any)
 		Expect(ok).To(BeTrue())
 		env, ok := backend["envVars"].(map[string]any)
@@ -288,7 +329,7 @@ var _ = Describe("MijnBureau Controller", func() {
 		})
 
 		installer := &fakeInstaller{}
-		reconciler := &MijnBureauReconciler{Client: k8sClient, Scheme: k8sClient.Scheme(), Helm: installer}
+		reconciler := &MijnBureauReconciler{Client: k8sClient, Scheme: k8sClient.Scheme(), Helm: installer, Readiness: fakeReadiness{cnpgReady: true, docsReady: true}}
 		_, err := reconciler.Reconcile(ctx, reconcile.Request{NamespacedName: types.NamespacedName{Name: name}})
 		Expect(err).NotTo(HaveOccurred())
 
@@ -309,7 +350,7 @@ var _ = Describe("MijnBureau Controller", func() {
 		Expect(condition).NotTo(BeNil())
 		Expect(condition.Status).To(Equal(metav1.ConditionTrue))
 
-		backend, ok := installer.values["docs"]["backend"].(map[string]any)
+		backend, ok := installer.values[testDocsApp]["backend"].(map[string]any)
 		Expect(ok).To(BeTrue())
 		env, ok := backend["envVars"].(map[string]any)
 		Expect(ok).To(BeTrue())
@@ -322,8 +363,8 @@ var _ = Describe("MijnBureau Controller", func() {
 			Apps: mijnbureauv1alpha1.AppsSpec{Preset: testPresetMinimal},
 		})
 
-		installer := &fakeInstaller{failOn: "docs"}
-		reconciler := &MijnBureauReconciler{Client: k8sClient, Scheme: k8sClient.Scheme(), Helm: installer}
+		installer := &fakeInstaller{failOn: testDocsApp}
+		reconciler := &MijnBureauReconciler{Client: k8sClient, Scheme: k8sClient.Scheme(), Helm: installer, Readiness: fakeReadiness{cnpgReady: true, docsReady: true}}
 		_, err := reconciler.Reconcile(ctx, reconcile.Request{NamespacedName: types.NamespacedName{Name: name}})
 		Expect(err).To(HaveOccurred())
 
@@ -352,6 +393,129 @@ var _ = Describe("MijnBureau Controller", func() {
 		Expect(k8sClient.Get(ctx, types.NamespacedName{Name: "allow-external", Namespace: "mb-egress-docs"}, &policy)).To(Succeed())
 		Expect(policy.Spec.Egress).To(HaveLen(1))
 		Expect(policy.Spec.Egress[0].To[0].IPBlock.CIDR).To(Equal("203.0.113.0/24"))
+	})
+
+	It("waits for the database before installing docs", func() {
+		const name = "waiting"
+		createTenant(name, mijnbureauv1alpha1.MijnBureauSpec{
+			Apps: mijnbureauv1alpha1.AppsSpec{Preset: testPresetMinimal},
+		})
+
+		installer := &fakeInstaller{}
+		reconciler := &MijnBureauReconciler{
+			Client:    k8sClient,
+			Scheme:    k8sClient.Scheme(),
+			Helm:      installer,
+			Readiness: fakeReadiness{cnpgReady: false, docsReady: true},
+		}
+		_, err := reconciler.Reconcile(ctx, reconcile.Request{NamespacedName: types.NamespacedName{Name: name}})
+		Expect(err).NotTo(HaveOccurred())
+
+		mb := getTenant(name)
+		Expect(mb.Status.Phase).To(Equal(tenant.PhaseProvisioning))
+		condition := meta.FindStatusCondition(mb.Status.Conditions, tenant.ConditionDataPlaneReady)
+		Expect(condition).NotTo(BeNil())
+		Expect(condition.Status).To(Equal(metav1.ConditionFalse))
+		Expect(installer.releases).NotTo(ContainElement("mb-waiting-docs/docs/docs"))
+	})
+
+	It("waits for docs workloads before marking docs ready", func() {
+		const name = "docswait"
+		createTenant(name, mijnbureauv1alpha1.MijnBureauSpec{
+			Apps: mijnbureauv1alpha1.AppsSpec{Preset: testPresetMinimal},
+		})
+
+		installer := &fakeInstaller{}
+		reconciler := &MijnBureauReconciler{
+			Client:    k8sClient,
+			Scheme:    k8sClient.Scheme(),
+			Helm:      installer,
+			Readiness: fakeReadiness{cnpgReady: true, docsReady: false},
+		}
+		_, err := reconciler.Reconcile(ctx, reconcile.Request{NamespacedName: types.NamespacedName{Name: name}})
+		Expect(err).NotTo(HaveOccurred())
+
+		mb := getTenant(name)
+		Expect(mb.Status.Phase).To(Equal(tenant.PhaseProvisioning))
+		condition := meta.FindStatusCondition(mb.Status.Conditions, tenant.ConditionDocsReady)
+		Expect(condition).NotTo(BeNil())
+		Expect(condition.Status).To(Equal(metav1.ConditionFalse))
+		Expect(mb.Status.Endpoints).NotTo(HaveKey(testDocsApp))
+		Expect(installer.releases).To(ContainElement("mb-docswait-docs/docs/docs"))
+	})
+
+	It("checks docs workload readiness and maps tenant Deployments", func() {
+		const name = "readycheck"
+		createTenant(name, mijnbureauv1alpha1.MijnBureauSpec{
+			Apps: mijnbureauv1alpha1.AppsSpec{Preset: testPresetMinimal},
+		})
+		reconcileTenant(name)
+
+		replicas := int32(1)
+		deployment := &appsv1.Deployment{
+			ObjectMeta: metav1.ObjectMeta{Name: "docs-backend", Namespace: "mb-readycheck-docs"},
+			Spec: appsv1.DeploymentSpec{
+				Replicas: &replicas,
+				Selector: &metav1.LabelSelector{MatchLabels: map[string]string{"app": testDocsApp}},
+				Template: corev1.PodTemplateSpec{
+					ObjectMeta: metav1.ObjectMeta{Labels: map[string]string{"app": testDocsApp}},
+					Spec: corev1.PodSpec{
+						Containers: []corev1.Container{{Name: testDocsApp, Image: "nginx"}},
+					},
+				},
+			},
+		}
+		Expect(k8sClient.Create(ctx, deployment)).To(Succeed())
+		deployment.Status = appsv1.DeploymentStatus{
+			Replicas:          1,
+			ReadyReplicas:     1,
+			AvailableReplicas: 1,
+		}
+		Expect(k8sClient.Status().Update(ctx, deployment)).To(Succeed())
+
+		readiness := &clientReadiness{client: k8sClient}
+		ready, message, err := readiness.DocsWorkloadsReady(ctx, getTenant(name))
+		Expect(err).NotTo(HaveOccurred())
+		Expect(ready).To(BeTrue(), message)
+
+		reconciler := &MijnBureauReconciler{Client: k8sClient, Scheme: k8sClient.Scheme()}
+		requests := reconciler.mapTenantResource(ctx, deployment)
+		Expect(requests).To(HaveLen(1))
+		Expect(requests[0].Name).To(Equal(name))
+
+		deployment.Status = appsv1.DeploymentStatus{}
+		Expect(k8sClient.Status().Update(ctx, deployment)).To(Succeed())
+		ready, message, err = readiness.DocsWorkloadsReady(ctx, getTenant(name))
+		Expect(err).NotTo(HaveOccurred())
+		Expect(ready).To(BeFalse())
+		Expect(message).To(ContainSubstring("docs-backend"))
+	})
+
+	It("checks CNPG cluster readiness", func() {
+		const name = "cnpgcheck"
+		createTenant(name, mijnbureauv1alpha1.MijnBureauSpec{
+			Apps: mijnbureauv1alpha1.AppsSpec{Preset: testPresetMinimal},
+		})
+		reconcileTenant(name)
+
+		cluster := &unstructured.Unstructured{}
+		cluster.SetGroupVersionKind(schema.GroupVersionKind{
+			Group:   "postgresql.cnpg.io",
+			Version: "v1",
+			Kind:    "Cluster",
+		})
+		cluster.SetName("cnpgcheck-pg")
+		cluster.SetNamespace("mb-cnpgcheck")
+		Expect(k8sClient.Create(ctx, cluster)).To(Succeed())
+		cluster.Object["status"] = map[string]any{
+			"conditions": []any{map[string]any{"type": "Ready", "status": "True"}},
+		}
+		Expect(k8sClient.Status().Update(ctx, cluster)).To(Succeed())
+
+		readiness := &clientReadiness{client: k8sClient}
+		ready, message, err := readiness.CNPGReady(ctx, getTenant(name))
+		Expect(err).NotTo(HaveOccurred())
+		Expect(ready).To(BeTrue(), message)
 	})
 
 	It("does not create a namespace for a shared service", func() {
@@ -446,7 +610,7 @@ var _ = Describe("MijnBureau Controller", func() {
 	})
 
 	AfterEach(func() {
-		names := []string{"acme", "delta", "seedling", "beta", "gamma", "eta", "epsilon", "zeta", "docsflow", "docsfail", "kctest", "egress"}
+		names := []string{"acme", "delta", "seedling", "beta", "gamma", "eta", "epsilon", "zeta", "docsflow", "docsfail", "kctest", "egress", "waiting", "docswait", "readycheck", "cnpgcheck"}
 		for _, name := range names {
 			var mb mijnbureauv1alpha1.MijnBureau
 			if err := k8sClient.Get(ctx, types.NamespacedName{Name: name}, &mb); err != nil {

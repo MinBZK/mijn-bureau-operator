@@ -70,14 +70,24 @@ Docs golden tests are not included in this gate yet. When adding one, use a
 - Update `charts.lock` when a chart version changes.
 - Run `make charts` before building the image.
 - Never commit `internal/charts/bundle/*.tgz`.
-- The Helm installer uses the operator service account, so RBAC must cover every
-  resource the charts create.
+- Helm runs as the per-tenant identity from
+  `internal/tenant/helm_rbac.go`. Add new chart resource types to
+  `HelmRoleRules` instead of widening the operator ClusterRole.
+- The operator ClusterRole is intentionally limited to namespace, RBAC, quota,
+  network policy, secret, and readiness permissions. Do not add workload write
+  permissions back.
 - `hack/pull-charts.sh` verifies charts with cosign. Do not add a bypass to CI.
 - Tenant egress is explicit. Do not add a blanket HTTPS egress policy.
 - The Keycloak admin Secret and the generated realm Secret and ConfigMap must be
   deleted after the import attempt.
 - The `default` ServiceAccount in every tenant namespace must keep
   `automountServiceAccountToken: false`.
+- `DataPlaneReady` and `DocsReady` must be based on the readiness checks in
+  `internal/controller/mijnbureau_controller.go`, not on Helm returning.
+- The envtest suite loads `test/crds` for the minimal CNPG `Cluster` CRD. Keep it
+  in sync with the readiness code.
+- `gosec` and `errorlint` are enabled. Fix findings instead of excluding broad
+  paths.
 
 ## Conventions
 

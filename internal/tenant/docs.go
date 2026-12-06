@@ -390,25 +390,26 @@ func KeycloakRealmValues(mb *mijnbureauv1alpha1.MijnBureau, secrets DocsSecrets,
 	}
 	docsURL := baseURL(mb, "docs")
 
+	docsClient := map[string]any{
+		"clientId":                "docs",
+		"name":                    "Docs",
+		"enabled":                 true,
+		"clientAuthenticatorType": "client-secret",
+		"redirectUris":            []string{docsURL + "/api/v1.0/callback/", docsURL + "/api/v1.0/logout-callback/"},
+		"webOrigins":              []string{docsURL},
+		"standardFlowEnabled":     true,
+		"publicClient":            false,
+	}
+	// Environment substitution placeholder, not a credential.
+	docsClient["secret"] = "$(env:MB_CLIENT_SECRET_DOCS)" //nolint:gosec
+
 	realmJSON, _ := json.MarshalIndent(map[string]any{
 		"realm":               realm,
 		"enabled":             true,
 		"displayName":         displayName,
 		"sslRequired":         "external",
 		"registrationAllowed": false,
-		"clients": []map[string]any{
-			{
-				"clientId":                "docs",
-				"name":                    "Docs",
-				"enabled":                 true,
-				"clientAuthenticatorType": "client-secret",
-				"secret":                  "$(env:MB_CLIENT_SECRET_DOCS)",
-				"redirectUris":            []string{docsURL + "/api/v1.0/callback/", docsURL + "/api/v1.0/logout-callback/"},
-				"webOrigins":              []string{docsURL},
-				"standardFlowEnabled":     true,
-				"publicClient":            false,
-			},
-		},
+		"clients":             []map[string]any{docsClient},
 	}, "", "  ")
 
 	return map[string]any{
