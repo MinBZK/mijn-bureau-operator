@@ -41,6 +41,10 @@ type MijnBureauSpec struct {
 	// +optional
 	Services ServicesSpec `json:"services,omitempty"`
 
+	// Networking configures tenant network policy.
+	// +optional
+	Networking NetworkingSpec `json:"networking,omitempty"`
+
 	// Resources selects the per-namespace resource profile.
 	// +optional
 	Resources ResourceSpec `json:"resources,omitempty"`

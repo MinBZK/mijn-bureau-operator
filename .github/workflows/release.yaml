@@ -31,6 +31,11 @@ jobs:
         run: |
           wget -O - https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-4 | bash
 
+      - name: Install cosign
+        uses: sigstore/cosign-installer@v4.1.4
+        with:
+          cosign-release: v3.1.6
+
       - name: Pull chart bundle
         run: make charts
 
@@ -58,11 +63,6 @@ jobs:
             org.opencontainers.image.source=https://github.com/MinBZK/mijn-bureau-operator
             org.opencontainers.image.version=${{ github.ref_name }}
             org.opencontainers.image.licenses=EUPL-1.2
-
-      - name: Install cosign
-        uses: sigstore/cosign-installer@v4.1.4
-        with:
-          cosign-release: v3.1.6
 
       - name: Sign image
         run: cosign sign --yes "${{ env.IMAGE }}@${{ steps.build.outputs.digest }}"

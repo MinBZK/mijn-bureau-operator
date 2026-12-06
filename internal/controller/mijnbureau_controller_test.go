@@ -24,9 +24,11 @@ import (
 )
 
 const (
-	testPresetMinimal     = "minimal"
-	testNamespaceAcmeDocs = "mb-acme-docs"
-	testKeycloakNamespace = "keycloak-system"
+	testPresetMinimal         = "minimal"
+	testNamespaceAcmeDocs     = "mb-acme-docs"
+	testKeycloakNamespace     = "keycloak-system"
+	testPlatformDefault       = "default"
+	testDefaultServiceAccount = "default"
 )
 
 type fakeInstaller struct {
@@ -77,7 +79,7 @@ var _ = Describe("MijnBureau Controller", func() {
 			spec.Domain = name + ".example.nl"
 		}
 		if spec.PlatformRef == "" {
-			spec.PlatformRef = "default"
+			spec.PlatformRef = testPlatformDefault
 		}
 		mb := &mijnbureauv1alpha1.MijnBureau{
 			ObjectMeta: metav1.ObjectMeta{Name: name},
@@ -87,7 +89,7 @@ var _ = Describe("MijnBureau Controller", func() {
 	}
 
 	BeforeEach(func() {
-		createPlatform("default")
+		createPlatform(testPlatformDefault)
 	})
 
 	It("provisions namespaces, quotas, limits and baseline network policies", func() {
@@ -127,10 +129,18 @@ var _ = Describe("MijnBureau Controller", func() {
 		Expect(k8sClient.Get(ctx, types.NamespacedName{Name: "mijnbureau-limits", Namespace: testNamespaceAcmeDocs}, &limit)).To(Succeed())
 		Expect(limit.Spec.Limits).NotTo(BeEmpty())
 
-		for _, policyName := range []string{"default-deny", "allow-tenant", "allow-dns", "allow-https"} {
+		for _, policyName := range []string{"default-deny", "allow-tenant", "allow-dns"} {
 			var policy networkingv1.NetworkPolicy
 			Expect(k8sClient.Get(ctx, types.NamespacedName{Name: policyName, Namespace: testNamespaceAcmeDocs}, &policy)).To(Succeed())
 		}
+		var missingPolicy networkingv1.NetworkPolicy
+		err := k8sClient.Get(ctx, types.NamespacedName{Name: "allow-https", Namespace: testNamespaceAcmeDocs}, &missingPolicy)
+		Expect(apierrors.IsNotFound(err)).To(BeTrue())
+
+		var serviceAccount corev1.ServiceAccount
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Name: testDefaultServiceAccount, Namespace: testNamespaceAcmeDocs}, &serviceAccount)).To(Succeed())
+		Expect(serviceAccount.AutomountServiceAccountToken).NotTo(BeNil())
+		Expect(*serviceAccount.AutomountServiceAccountToken).To(BeFalse())
 
 		var seed corev1.Secret
 		Expect(k8sClient.Get(ctx, types.NamespacedName{Name: tenant.TenantSeedSecretName, Namespace: "mb-acme"}, &seed)).To(Succeed())
@@ -284,9 +294,15 @@ var _ = Describe("MijnBureau Controller", func() {
 
 		Expect(installer.releases).To(ContainElement("mb-kctest/kctest-keycloak-realm/keycloak-config-cli"))
 
+		realmValues, ok := installer.values["kctest-keycloak-realm"]
+		Expect(ok).To(BeTrue())
+		keycloakValues, ok := realmValues["keycloak"].(map[string]any)
+		Expect(ok).To(BeTrue())
+		Expect(keycloakValues["existingSecret"]).To(Equal("kctest-keycloak-admin"))
+
 		var adminCopy corev1.Secret
-		Expect(k8sClient.Get(ctx, types.NamespacedName{Name: "kctest-keycloak-admin", Namespace: "mb-kctest"}, &adminCopy)).To(Succeed())
-		Expect(adminCopy.Data).To(HaveKeyWithValue("admin-password", []byte("admin-secret")))
+		err = k8sClient.Get(ctx, types.NamespacedName{Name: "kctest-keycloak-admin", Namespace: "mb-kctest"}, &adminCopy)
+		Expect(apierrors.IsNotFound(err)).To(BeTrue())
 
 		mb := getTenant(name)
 		condition := meta.FindStatusCondition(mb.Status.Conditions, tenant.ConditionIdentityReady)
@@ -316,6 +332,26 @@ var _ = Describe("MijnBureau Controller", func() {
 		condition := meta.FindStatusCondition(mb.Status.Conditions, tenant.ConditionDocsReady)
 		Expect(condition).NotTo(BeNil())
 		Expect(condition.Status).To(Equal(metav1.ConditionFalse))
+	})
+
+	It("creates explicit external egress policies", func() {
+		const name = "egress"
+		createTenant(name, mijnbureauv1alpha1.MijnBureauSpec{
+			Apps: mijnbureauv1alpha1.AppsSpec{Preset: testPresetMinimal},
+			Networking: mijnbureauv1alpha1.NetworkingSpec{
+				Egress: mijnbureauv1alpha1.EgressSpec{
+					External: []mijnbureauv1alpha1.ExternalEgress{
+						{CIDR: "203.0.113.0/24", Ports: []int32{443, 8443}},
+					},
+				},
+			},
+		})
+		reconcileTenant(name)
+
+		var policy networkingv1.NetworkPolicy
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Name: "allow-external", Namespace: "mb-egress-docs"}, &policy)).To(Succeed())
+		Expect(policy.Spec.Egress).To(HaveLen(1))
+		Expect(policy.Spec.Egress[0].To[0].IPBlock.CIDR).To(Equal("203.0.113.0/24"))
 	})
 
 	It("does not create a namespace for a shared service", func() {
@@ -391,7 +427,7 @@ var _ = Describe("MijnBureau Controller", func() {
 	It("rejects shared LiveKit with tenant-scoped Egress through CRD validation", func() {
 		spec := mijnbureauv1alpha1.MijnBureauSpec{
 			Domain:      "invalid.example.nl",
-			PlatformRef: "default",
+			PlatformRef: testPlatformDefault,
 			Apps:        mijnbureauv1alpha1.AppsSpec{Preset: testPresetMinimal},
 			Services: mijnbureauv1alpha1.ServicesSpec{
 				LiveKit: mijnbureauv1alpha1.LiveKitServiceSpec{
@@ -410,7 +446,7 @@ var _ = Describe("MijnBureau Controller", func() {
 	})
 
 	AfterEach(func() {
-		names := []string{"acme", "delta", "seedling", "beta", "gamma", "eta", "epsilon", "zeta", "docsflow", "docsfail", "kctest"}
+		names := []string{"acme", "delta", "seedling", "beta", "gamma", "eta", "epsilon", "zeta", "docsflow", "docsfail", "kctest", "egress"}
 		for _, name := range names {
 			var mb mijnbureauv1alpha1.MijnBureau
 			if err := k8sClient.Get(ctx, types.NamespacedName{Name: name}, &mb); err != nil {

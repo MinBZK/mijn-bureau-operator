@@ -122,6 +122,37 @@ type RBACSpec struct {
 	TenantAdmins []string `json:"tenantAdmins,omitempty"`
 }
 
+// NetworkingSpec configures tenant network policy.
+type NetworkingSpec struct {
+	// Egress configures explicit external egress rules.
+	// +optional
+	Egress EgressSpec `json:"egress,omitempty"`
+}
+
+// EgressSpec lists external egress destinations.
+type EgressSpec struct {
+	// External lists CIDR blocks tenant pods may reach.
+	// +optional
+	External []ExternalEgress `json:"external,omitempty"`
+}
+
+// ExternalEgress is one external egress destination.
+type ExternalEgress struct {
+	// CIDR is an IPv4 or IPv6 CIDR block.
+	// +kubebuilder:validation:MinLength=1
+	CIDR string `json:"cidr"`
+
+	// Ports defaults to 443.
+	// +optional
+	Ports []int32 `json:"ports,omitempty"`
+
+	// Protocol defaults to TCP.
+	// +kubebuilder:validation:Enum=TCP;UDP
+	// +kubebuilder:default=TCP
+	// +optional
+	Protocol string `json:"protocol,omitempty"`
+}
+
 // SecretsSpec controls how tenant secrets are produced.
 type SecretsSpec struct {
 	// +kubebuilder:validation:Enum=generated;external

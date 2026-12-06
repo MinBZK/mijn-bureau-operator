@@ -12,7 +12,7 @@ spec:
       adminSecretRef:
         name: keycloak-admin
         namespace: keycloak
-      adminUser: admin
+      adminUser: mijnbureau-operator
       adminSecretKey: admin-password
       realmPrefix: mb-
 

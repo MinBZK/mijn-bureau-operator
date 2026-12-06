@@ -97,6 +97,40 @@ spec:
                 minLength: 1
                 pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$
                 type: string
+              networking:
+                description: Networking configures tenant network policy.
+                properties:
+                  egress:
+                    description: Egress configures explicit external egress rules.
+                    properties:
+                      external:
+                        description: External lists CIDR blocks tenant pods may reach.
+                        items:
+                          description: ExternalEgress is one external egress destination.
+                          properties:
+                            cidr:
+                              description: CIDR is an IPv4 or IPv6 CIDR block.
+                              minLength: 1
+                              type: string
+                            ports:
+                              description: Ports defaults to 443.
+                              items:
+                                format: int32
+                                type: integer
+                              type: array
+                            protocol:
+                              default: TCP
+                              description: Protocol defaults to TCP.
+                              enum:
+                              - TCP
+                              - UDP
+                              type: string
+                          required:
+                          - cidr
+                          type: object
+                        type: array
+                    type: object
+                type: object
               platformRef:
                 default: default
                 description: PlatformRef points at the MijnBureauPlatform that provides

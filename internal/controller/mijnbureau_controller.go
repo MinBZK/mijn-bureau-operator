@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -115,7 +116,12 @@ func (r *MijnBureauReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 	}
 	tenant.SetCondition(&mb, tenant.ConditionQuotasReady, metav1.ConditionTrue, "QuotasReady", "resource quotas and limits exist")
 
-	if err := r.ensureNetworkPolicies(ctx, &mb, namespaces); err != nil {
+	if err := r.ensureDefaultServiceAccounts(ctx, &mb, namespaces); err != nil {
+		return r.fail(ctx, &mb, tenant.ConditionServiceAccountsReady, "ServiceAccountError", err)
+	}
+	tenant.SetCondition(&mb, tenant.ConditionServiceAccountsReady, metav1.ConditionTrue, "ServiceAccountsReady", "default ServiceAccounts disable token automount")
+
+	if err := r.ensureNetworkPolicies(ctx, &mb, &platform, namespaces); err != nil {
 		return r.fail(ctx, &mb, tenant.ConditionNetworkPoliciesReady, "NetworkPolicyError", err)
 	}
 	tenant.SetCondition(&mb, tenant.ConditionNetworkPoliciesReady, metav1.ConditionTrue, "NetworkPoliciesReady", "baseline network policies exist")
@@ -250,6 +256,15 @@ func (r *MijnBureauReconciler) ensureKeycloakRealm(ctx context.Context, mb *mijn
 		return r.failDocs(ctx, mb, tenant.ConditionIdentityReady, "KeycloakAdminSecretError", err)
 	}
 
+	// The admin password and the generated realm client secret are only needed
+	// while the import Job runs. Remove them after every attempt.
+	defer func() {
+		namespace := tenant.ControlNamespace(mb.Name)
+		_ = r.Delete(ctx, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: desiredSecret.Name, Namespace: namespace}})
+		_ = r.Delete(ctx, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: mb.Name + "-keycloak-realm", Namespace: namespace}})
+		_ = r.Delete(ctx, &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: mb.Name + "-keycloak-realm", Namespace: namespace}})
+	}()
+
 	if err := r.Helm.InstallOrUpgrade(ctx, tenant.ControlNamespace(mb.Name), mb.Name+"-keycloak-realm", "keycloak-config-cli", tenant.KeycloakRealmValues(mb, secrets, platform)); err != nil {
 		return r.failDocs(ctx, mb, tenant.ConditionIdentityReady, "KeycloakRealmError", err)
 	}
@@ -343,9 +358,29 @@ func (r *MijnBureauReconciler) ensureQuotas(ctx context.Context, mb *mijnbureauv
 	return nil
 }
 
-func (r *MijnBureauReconciler) ensureNetworkPolicies(ctx context.Context, mb *mijnbureauv1alpha1.MijnBureau, namespaces []string) error {
+func (r *MijnBureauReconciler) ensureDefaultServiceAccounts(ctx context.Context, mb *mijnbureauv1alpha1.MijnBureau, namespaces []string) error {
 	for _, namespace := range namespaces {
-		for _, desired := range tenant.DesiredNetworkPolicies(mb, namespace) {
+		serviceAccount := &corev1.ServiceAccount{
+			ObjectMeta: metav1.ObjectMeta{Name: "default", Namespace: namespace},
+		}
+		if _, err := controllerutil.CreateOrUpdate(ctx, r.Client, serviceAccount, func() error {
+			if serviceAccount.Labels == nil {
+				serviceAccount.Labels = map[string]string{}
+			}
+			maps.Copy(serviceAccount.Labels, tenant.TenantLabels(mb.Name))
+			automount := false
+			serviceAccount.AutomountServiceAccountToken = &automount
+			return nil
+		}); err != nil {
+			return fmt.Errorf("ensure default service account in %s: %w", namespace, err)
+		}
+	}
+	return nil
+}
+
+func (r *MijnBureauReconciler) ensureNetworkPolicies(ctx context.Context, mb *mijnbureauv1alpha1.MijnBureau, platform *mijnbureauv1alpha1.MijnBureauPlatform, namespaces []string) error {
+	for _, namespace := range namespaces {
+		for _, desired := range tenant.DesiredNetworkPolicies(mb, platform, namespace) {
 			policy := &networkingv1.NetworkPolicy{
 				ObjectMeta: metav1.ObjectMeta{Name: desired.Name, Namespace: desired.Namespace},
 			}

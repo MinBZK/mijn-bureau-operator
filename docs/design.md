@@ -59,7 +59,13 @@ When `identity.keycloak.enabled` is true:
 4. The realm contains a Docs client with the tenant redirect URIs.
 5. The client secret is passed through `import.secrets` and never stored in the
    ConfigMap.
-6. The Docs values use the shared Keycloak issuer and realm.
+6. The admin Secret and the generated realm Secret and ConfigMap are deleted
+   after every import attempt.
+7. The Docs values use the shared Keycloak issuer and realm.
+
+Use a dedicated Keycloak admin account with `manage-realm` and
+`manage-clients` rights restricted to `mb-*` realms. The platform controller
+emits a warning event when the configured admin user is the master `admin`.
 
 ## Namespace layout
 
@@ -81,14 +87,32 @@ Each tenant namespace gets:
 - `default-deny` for ingress and egress.
 - `allow-tenant` for traffic between namespaces with the same tenant label.
 - `allow-dns` to `kube-system` on 53.
-- `allow-https` on 443.
+- `allow-keycloak` to the shared Keycloak namespace on 443, 80 and 8080.
+- `allow-external` for the CIDR blocks in `spec.networking.egress.external`.
+
+There is no universal HTTPS egress. A tenant that needs an external LLM, STT,
+SMTP, or S3 endpoint must declare the CIDR block in:
+
+```yaml
+spec:
+  networking:
+    egress:
+      external:
+        - cidr: 203.0.113.0/24
+          ports: [443]
+          protocol: TCP
+```
 
 The allow-tenant policy covers cross-namespace traffic inside the tenant, which
-is how Docs reaches PostgreSQL and SeaweedFS in `mb-<tenant>` and Keycloak over
-HTTPS. Later milestones add ingress from the gateway namespace and shared
-service access.
+is how Docs reaches PostgreSQL and SeaweedFS in `mb-<tenant>`.
 
-Cross-tenant traffic is blocked because tenant labels do not match.
+In-cluster Keycloak is allowed automatically through the admin Secret namespace.
+If Keycloak runs outside the cluster, add its CIDR block to every tenant's
+`spec.networking.egress.external`.
+
+The `default` ServiceAccount in every tenant namespace is updated with
+`automountServiceAccountToken: false`. Cross-tenant traffic is blocked because
+tenant labels do not match.
 
 ## Data plane
 
@@ -159,17 +183,19 @@ For shared LiveKit, recordings use one of:
 2. Wait for the referenced platform.
 3. Create namespaces with labels and Pod Security Admission.
 4. Create ResourceQuota and LimitRange per namespace.
-5. Create baseline NetworkPolicies.
-6. Generate the tenant seed Secret once.
-7. Derive per-app secrets from the tenant seed.
-8. Install PostgreSQL credentials, the CNPG cluster, SeaweedFS, and Valkey.
-9. Import the Keycloak realm and Docs client when shared Keycloak is enabled.
-10. Install the Docs release and record its endpoint.
-11. Report conditions and phase.
+5. Disable token automount on the `default` ServiceAccount in every namespace.
+6. Create baseline NetworkPolicies with explicit Keycloak and external egress.
+7. Generate the tenant seed Secret once.
+8. Derive per-app secrets from the tenant seed.
+9. Install PostgreSQL credentials, the CNPG cluster, SeaweedFS, and Valkey.
+10. Import the Keycloak realm and Docs client when shared Keycloak is enabled.
+11. Install the Docs release and record its endpoint.
+12. Report conditions and phase.
 
 Conditions: `PlatformReady`, `ConfigurationValid`, `NamespacesReady`,
-`QuotasReady`, `NetworkPoliciesReady`, `SecretsReady`, `IdentityReady`,
-`DataPlaneReady`, `DocsReady`, and the aggregate `Ready`.
+`QuotasReady`, `ServiceAccountsReady`, `NetworkPoliciesReady`,
+`SecretsReady`, `IdentityReady`, `DataPlaneReady`, `DocsReady`, and the
+aggregate `Ready`.
 
 Shared service registration is the next milestone.
 
@@ -187,7 +213,11 @@ Shared service registration is the next milestone.
   charts create. It is not cluster-admin.
 - Tenants get a separate seed; there is no global master password.
 - The Keycloak admin password is copied into the tenant namespace only for the
-  realm import Job.
+  realm import Job and deleted after the attempt.
 - Client secrets are passed through a Kubernetes Secret, not the realm ConfigMap.
+- Chart bundles are verified with cosign against `cosign.pub` before embedding.
 - Pod Security Admission is `restricted`.
+- The `default` ServiceAccount disables token automount in every tenant namespace.
+- External egress is explicit by CIDR; there is no blanket HTTPS rule.
+- The operator chart ships a NetworkPolicy and a PodDisruptionBudget.
 - Shared services are opt-in and documented as a trust boundary.

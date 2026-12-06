@@ -22,3 +22,8 @@ spec:
     profile: medium
   secrets:
     mode: generated
+  networking:
+    egress:
+      # Tenant pods have no external HTTPS access by default. Add only the
+      # CIDR blocks the enabled apps actually need.
+      external: []

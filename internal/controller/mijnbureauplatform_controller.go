@@ -7,12 +7,14 @@ import (
 	"context"
 	"fmt"
 
+	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
+	"sigs.k8s.io/controller-runtime/pkg/recorder"
 
 	mijnbureauv1alpha1 "github.com/MinBZK/mijn-bureau-operator/api/v1alpha1"
 )
@@ -22,7 +24,8 @@ const platformConditionReady = "Ready"
 // MijnBureauPlatformReconciler reconciles the shared platform services.
 type MijnBureauPlatformReconciler struct {
 	client.Client
-	Scheme *runtime.Scheme
+	Scheme   *runtime.Scheme
+	Recorder recorder.EventRecorder
 }
 
 // +kubebuilder:rbac:groups=mijnbureau.overheid.nl,resources=mijnbureauplatforms,verbs=get;list;watch;create;update;patch;delete
@@ -41,6 +44,13 @@ func (r *MijnBureauPlatformReconciler) Reconcile(ctx context.Context, req ctrl.R
 	}
 	if !platform.DeletionTimestamp.IsZero() {
 		return ctrl.Result{}, nil
+	}
+
+	if platform.Spec.Identity.Keycloak.Enabled &&
+		platform.Spec.Identity.Keycloak.AdminUser == "admin" &&
+		r.Recorder != nil {
+		r.Recorder.Eventf(&platform, nil, corev1.EventTypeWarning, "MasterAdminAccount", "Validate",
+			"Use a dedicated Keycloak admin account with realm-management permissions instead of the master admin")
 	}
 
 	platform.Status.ObservedGeneration = platform.Generation

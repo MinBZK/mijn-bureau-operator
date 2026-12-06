@@ -41,8 +41,9 @@ helm template mijn-bureau-operator charts/mijn-bureau-operator
 ```
 
 `make test` downloads envtest binaries and the chart bundle on first use. It
-requires `helm` and registry access. The embedded chart bundle is ignored by
-git; `make build`, `make test` and `make docker-build` run `make charts`.
+requires `helm`, `cosign`, and registry access. The embedded chart bundle is
+ignored by git; `make build`, `make test` and `make docker-build` run
+`make charts`. Every chart is verified against `cosign.pub`.
 
 ## API changes
 
@@ -61,6 +62,12 @@ git; `make build`, `make test` and `make docker-build` run `make charts`.
 - Never commit `internal/charts/bundle/*.tgz`.
 - The Helm installer uses the operator service account, so RBAC must cover every
   resource the charts create.
+- `hack/pull-charts.sh` verifies charts with cosign. Do not add a bypass to CI.
+- Tenant egress is explicit. Do not add a blanket HTTPS egress policy.
+- The Keycloak admin Secret and the generated realm Secret and ConfigMap must be
+  deleted after the import attempt.
+- The `default` ServiceAccount in every tenant namespace must keep
+  `automountServiceAccountToken: false`.
 
 ## Conventions
 

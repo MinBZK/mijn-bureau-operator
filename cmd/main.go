@@ -182,8 +182,9 @@ func main() {
 		os.Exit(1)
 	}
 	if err := (&controller.MijnBureauPlatformReconciler{
-		Client: mgr.GetClient(),
-		Scheme: mgr.GetScheme(),
+		Client:   mgr.GetClient(),
+		Scheme:   mgr.GetScheme(),
+		Recorder: mgr.GetEventRecorder("mijnbureauplatform"),
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "Failed to create controller", "controller", "mijnbureauplatform")
 		os.Exit(1)

@@ -22,6 +22,19 @@ serviceMonitor:
   interval: 30s
   labels: {}
 
+podDisruptionBudget:
+  enabled: true
+  maxUnavailable: 1
+
+networkPolicy:
+  enabled: true
+  metricsIngress:
+    enabled: true
+    # Empty selectors allow any namespace and pod to reach the metrics port.
+    # The metrics endpoint still requires authentication and authorization.
+    namespaceSelector: {}
+    podSelector: {}
+
 podAnnotations: {}
 podLabels: {}
 

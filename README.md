@@ -54,6 +54,9 @@ make docker-build IMG=ghcr.io/minbzk/mijn-bureau-operator:dev
 `make build` and `make test` also run `make charts`. The downloaded `.tgz`
 files live in `internal/charts/bundle` and are ignored by git.
 
+`make charts` verifies every chart with cosign against [cosign.pub](cosign.pub).
+Use `./hack/pull-charts.sh --skip-verify` only for an explicit local exception.
+
 ## Create a platform
 
 ```yaml
@@ -83,7 +86,12 @@ spec:
 ```
 
 Shared Keycloak must already exist. The operator copies the admin password into
-the tenant namespace and runs `keycloak-config-cli` to import the realm.
+the tenant namespace and runs `keycloak-config-cli` to import the realm. The
+copied Secret is deleted after the import attempt.
+
+If Keycloak is outside the cluster, add its CIDR block to every tenant under
+`spec.networking.egress.external`. In-cluster Keycloak is allowed automatically
+through the admin Secret namespace.
 
 ## Create a tenant
 
@@ -112,6 +120,13 @@ spec:
     profile: medium
   secrets:
     mode: generated
+  networking:
+    egress:
+      external:
+        # Tenant pods are denied all external HTTPS by default. Add only the
+        # CIDR blocks the enabled apps actually need.
+        - cidr: 203.0.113.0/24
+          ports: [443]
 ```
 
 ```bash
@@ -137,6 +152,20 @@ acme   True    Ready   acme.example.nl    2m
 Conditions report platform availability, configuration validity, namespaces,
 quotas, network policies, secrets, identity, data plane, and Docs.
 
+## Security defaults
+
+- Every tenant namespace has default-deny ingress and egress.
+- Tenant traffic is allowed only inside the tenant, plus DNS and shared Keycloak.
+- External egress is explicit through `spec.networking.egress.external`.
+- The `default` ServiceAccount in every tenant namespace has
+  `automountServiceAccountToken: false`.
+- The Keycloak admin password is copied into the tenant namespace only for the
+  realm import Job and deleted after every attempt.
+- Chart bundles are verified with cosign before they are embedded.
+- The operator chart includes a NetworkPolicy and a PodDisruptionBudget.
+- Use a dedicated Keycloak admin account with realm-management rights, not the
+  master admin.
+
 ## Deletion
 
 - `spec.deletionPolicy: Retain` keeps the control namespace and tenant data.
@@ -156,8 +185,8 @@ make helm-lint            # operator chart
 make test-e2e             # Kind e2e
 ```
 
-`make test` and `make build` require `helm` and registry access for the chart
-bundle.
+`make test` and `make build` require `helm`, `cosign`, and registry access for
+the chart bundle.
 
 ## Roadmap
 

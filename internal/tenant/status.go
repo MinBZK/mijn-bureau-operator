@@ -19,6 +19,8 @@ const (
 	ConditionNamespacesReady = "NamespacesReady"
 	// ConditionQuotasReady reports whether quotas and limits exist.
 	ConditionQuotasReady = "QuotasReady"
+	// ConditionServiceAccountsReady reports whether default ServiceAccounts disable token automount.
+	ConditionServiceAccountsReady = "ServiceAccountsReady"
 	// ConditionNetworkPoliciesReady reports whether baseline policies exist.
 	ConditionNetworkPoliciesReady = "NetworkPoliciesReady"
 	// ConditionSecretsReady reports whether the tenant seed exists.
@@ -45,6 +47,7 @@ var readinessConditions = []string{
 	ConditionConfigurationValid,
 	ConditionNamespacesReady,
 	ConditionQuotasReady,
+	ConditionServiceAccountsReady,
 	ConditionNetworkPoliciesReady,
 	ConditionSecretsReady,
 	ConditionIdentityReady,

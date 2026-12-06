@@ -13,14 +13,19 @@ import (
 )
 
 const (
-	networkPolicyDefaultDeny = "default-deny"
-	networkPolicyAllowTenant = "allow-tenant"
-	networkPolicyAllowDNS    = "allow-dns"
-	networkPolicyAllowHTTPS  = "allow-https"
+	networkPolicyDefaultDeny   = "default-deny"
+	networkPolicyAllowTenant   = "allow-tenant"
+	networkPolicyAllowDNS      = "allow-dns"
+	networkPolicyAllowKeycloak = "allow-keycloak"
+	networkPolicyAllowExternal = "allow-external"
 )
 
 // DesiredNetworkPolicies builds the baseline network isolation for a namespace.
-func DesiredNetworkPolicies(mb *mijnbureauv1alpha1.MijnBureau, namespace string) []networkingv1.NetworkPolicy {
+func DesiredNetworkPolicies(
+	mb *mijnbureauv1alpha1.MijnBureau,
+	platform *mijnbureauv1alpha1.MijnBureauPlatform,
+	namespace string,
+) []networkingv1.NetworkPolicy {
 	labels := TenantLabels(mb.Name)
 	tenantSelector := &metav1.LabelSelector{
 		MatchLabels: map[string]string{LabelTenant: mb.Name},
@@ -28,9 +33,8 @@ func DesiredNetworkPolicies(mb *mijnbureauv1alpha1.MijnBureau, namespace string)
 	tcp := corev1.ProtocolTCP
 	udp := corev1.ProtocolUDP
 	port53 := intstr.FromInt32(53)
-	port443 := intstr.FromInt32(443)
 
-	return []networkingv1.NetworkPolicy{
+	policies := []networkingv1.NetworkPolicy{
 		{
 			ObjectMeta: metav1.ObjectMeta{
 				Name:      networkPolicyDefaultDeny,
@@ -101,27 +105,88 @@ func DesiredNetworkPolicies(mb *mijnbureauv1alpha1.MijnBureau, namespace string)
 				PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeEgress},
 			},
 		},
-		{
+	}
+
+	if platform.Spec.Identity.Keycloak.Enabled && platform.Spec.Identity.Keycloak.AdminSecretRef != nil {
+		keycloakNamespace := platform.Spec.Identity.Keycloak.AdminSecretRef.Namespace
+		if keycloakNamespace != "" {
+			ports := []networkingv1.NetworkPolicyPort{
+				{Protocol: &tcp, Port: portPtr(443)},
+				{Protocol: &tcp, Port: portPtr(80)},
+				{Protocol: &tcp, Port: portPtr(8080)},
+			}
+			policies = append(policies, networkingv1.NetworkPolicy{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:      networkPolicyAllowKeycloak,
+					Namespace: namespace,
+					Labels:    labels,
+				},
+				Spec: networkingv1.NetworkPolicySpec{
+					PodSelector: metav1.LabelSelector{},
+					Egress: []networkingv1.NetworkPolicyEgressRule{
+						{
+							To: []networkingv1.NetworkPolicyPeer{
+								{
+									NamespaceSelector: &metav1.LabelSelector{
+										MatchLabels: map[string]string{
+											"kubernetes.io/metadata.name": keycloakNamespace,
+										},
+									},
+								},
+							},
+							Ports: ports,
+						},
+					},
+					PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeEgress},
+				},
+			})
+		}
+	}
+
+	externalRules := make([]networkingv1.NetworkPolicyEgressRule, 0, len(mb.Spec.Networking.Egress.External))
+	for _, egress := range mb.Spec.Networking.Egress.External {
+		protocol := corev1.ProtocolTCP
+		if egress.Protocol == "UDP" {
+			protocol = corev1.ProtocolUDP
+		}
+		ports := egress.Ports
+		if len(ports) == 0 {
+			ports = []int32{443}
+		}
+		networkPorts := make([]networkingv1.NetworkPolicyPort, 0, len(ports))
+		for _, port := range ports {
+			networkPorts = append(networkPorts, networkingv1.NetworkPolicyPort{
+				Protocol: &protocol,
+				Port:     portPtr(port),
+			})
+		}
+		externalRules = append(externalRules, networkingv1.NetworkPolicyEgressRule{
+			To: []networkingv1.NetworkPolicyPeer{
+				{IPBlock: &networkingv1.IPBlock{CIDR: egress.CIDR}},
+			},
+			Ports: networkPorts,
+		})
+	}
+
+	if len(externalRules) > 0 {
+		policies = append(policies, networkingv1.NetworkPolicy{
 			ObjectMeta: metav1.ObjectMeta{
-				Name:      networkPolicyAllowHTTPS,
+				Name:      networkPolicyAllowExternal,
 				Namespace: namespace,
 				Labels:    labels,
 			},
 			Spec: networkingv1.NetworkPolicySpec{
 				PodSelector: metav1.LabelSelector{},
-				Egress: []networkingv1.NetworkPolicyEgressRule{
-					{
-						To: []networkingv1.NetworkPolicyPeer{
-							{IPBlock: &networkingv1.IPBlock{CIDR: "0.0.0.0/0"}},
-							{IPBlock: &networkingv1.IPBlock{CIDR: "::/0"}},
-						},
-						Ports: []networkingv1.NetworkPolicyPort{
-							{Protocol: &tcp, Port: &port443},
-						},
-					},
-				},
+				Egress:      externalRules,
 				PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeEgress},
 			},
-		},
+		})
 	}
+
+	return policies
+}
+
+func portPtr(port int32) *intstr.IntOrString {
+	value := intstr.FromInt32(port)
+	return &value
 }
