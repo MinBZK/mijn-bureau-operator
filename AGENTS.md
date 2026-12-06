@@ -34,16 +34,26 @@ charts.lock                   pinned chart bundle
 make charts
 make manifests generate
 make test
+make coverage
 make lint
+make govulncheck
+make shellcheck
+make helm-lint
+make helm-unittest
 make build
-helm lint charts/mijn-bureau-operator
 helm template mijn-bureau-operator charts/mijn-bureau-operator
 ```
+
+After committing, run `make verify` to execute the full CI quality gate,
+including the generated-file and `go.mod`/`go.sum` checks.
 
 `make test` downloads envtest binaries and the chart bundle on first use. It
 requires `helm`, `cosign`, and registry access. The embedded chart bundle is
 ignored by git; `make build`, `make test` and `make docker-build` run
 `make charts`. Every chart is verified against `cosign.pub`.
+
+Docs golden tests are not included in this gate yet. When adding one, use a
+`testdata/<name>.golden.yaml` file and support a `-update` flag.
 
 ## API changes
 

@@ -1,0 +1,39 @@
+suite: network policy
+templates:
+  - templates/networkpolicy.yaml
+tests:
+  - it: creates the default network policy
+    asserts:
+      - isKind:
+          of: NetworkPolicy
+      - equal:
+          path: spec.policyTypes
+          value:
+            - Ingress
+            - Egress
+      - equal:
+          path: spec.ingress[0].ports[0].port
+          value: 8443
+      - equal:
+          path: spec.egress[0].ports[0].port
+          value: 53
+      - equal:
+          path: spec.egress[1].ports[0].port
+          value: 443
+      - equal:
+          path: spec.egress[1].ports[0].protocol
+          value: TCP
+
+  - it: omits metrics ingress when metrics are disabled
+    set:
+      metrics.enabled: false
+    asserts:
+      - notExists:
+          path: spec.ingress
+
+  - it: is skipped when the network policy is disabled
+    set:
+      networkPolicy.enabled: false
+    asserts:
+      - hasDocuments:
+          count: 0

@@ -63,9 +63,24 @@ fmt: ## Run go fmt against code.
 vet: ## Run go vet against code.
 	go vet ./...
 
+COVERAGE_MIN ?= 75
+
 .PHONY: test
 test: manifests generate fmt vet setup-envtest charts ## Run tests.
-	KUBEBUILDER_ASSETS="$(shell "$(ENVTEST)" use $(ENVTEST_K8S_VERSION) --bin-dir "$(LOCALBIN)" -p path)" go test $$(go list ./... | grep -v /e2e) -coverprofile cover.out
+	KUBEBUILDER_ASSETS="$(shell "$(ENVTEST)" use $(ENVTEST_K8S_VERSION) --bin-dir "$(LOCALBIN)" -p path)" go test -race -shuffle=on -count=1 $$(go list ./... | grep -v /e2e) -coverprofile cover.out
+
+.PHONY: coverage
+coverage: manifests generate fmt vet setup-envtest ## Check controller coverage against COVERAGE_MIN.
+	KUBEBUILDER_ASSETS="$(shell "$(ENVTEST)" use $(ENVTEST_K8S_VERSION) --bin-dir "$(LOCALBIN)" -p path)" go test -race -shuffle=on -count=1 -coverprofile cover.out ./internal/controller/...
+	@coverage=$$(go tool cover -func=cover.out | tail -1 | awk '{print $$3}' | tr -d '%'); \
+	echo "controller coverage: $$coverage% (minimum $(COVERAGE_MIN)%)"; \
+	awk "BEGIN {exit !($$coverage >= $(COVERAGE_MIN))}" || { echo "controller coverage is below $(COVERAGE_MIN)%"; exit 1; }
+
+.PHONY: verify
+verify: manifests generate fmt vet lint test coverage helm-lint helm-template shellcheck helm-unittest govulncheck ## Run all local quality gates.
+	git diff --exit-code
+	go mod tidy
+	git diff --exit-code go.mod go.sum
 
 # TODO(user): To use a different vendor for e2e tests, modify the setup under 'tests/e2e'.
 # The default setup assumes Kind is pre-installed and builds/loads the Manager Docker image locally.
@@ -121,6 +136,16 @@ helm-template: ## Render the operator Helm chart.
 .PHONY: helm-package
 helm-package: ## Package the operator Helm chart.
 	"$(HELM)" package "$(CHART_DIR)" --destination bin
+
+.PHONY: helm-unittest
+helm-unittest: ## Run the operator Helm chart unit tests.
+	"$(HELM)" unittest "$(CHART_DIR)"
+
+SHELLCHECK ?= shellcheck
+
+.PHONY: shellcheck
+shellcheck: ## Run shellcheck on hack scripts.
+	"$(SHELLCHECK)" hack/*.sh
 
 ##@ Build
 
@@ -225,6 +250,8 @@ ENVTEST_K8S_VERSION ?= $(shell v='$(call gomodver,k8s.io/api)'; \
   printf '%s\n' "$$v" | sed -E 's/^v?[0-9]+\.([0-9]+).*/1.\1/')
 
 GOLANGCI_LINT_VERSION ?= v2.15.0
+GOVULNCHECK_VERSION ?= v1.10.0
+GOVULNCHECK ?= $(LOCALBIN)/govulncheck
 .PHONY: kustomize
 kustomize: $(KUSTOMIZE) ## Download kustomize locally if necessary.
 $(KUSTOMIZE): $(LOCALBIN)
@@ -247,6 +274,13 @@ setup-envtest: envtest ## Download the binaries required for ENVTEST in the loca
 envtest: $(ENVTEST) ## Download setup-envtest locally if necessary.
 $(ENVTEST): $(LOCALBIN)
 	$(call go-install-tool,$(ENVTEST),sigs.k8s.io/controller-runtime/tools/setup-envtest,$(ENVTEST_VERSION))
+
+.PHONY: govulncheck
+govulncheck: $(GOVULNCHECK) ## Run govulncheck against the module.
+	"$(GOVULNCHECK)" ./...
+
+$(GOVULNCHECK): $(LOCALBIN)
+	$(call go-install-tool,$(GOVULNCHECK),golang.org/x/vuln/cmd/govulncheck,$(GOVULNCHECK_VERSION))
 
 .PHONY: golangci-lint
 golangci-lint: $(GOLANGCI_LINT) ## Download golangci-lint locally if necessary.

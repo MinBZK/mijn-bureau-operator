@@ -175,15 +175,25 @@ quotas, network policies, secrets, identity, data plane, and Docs.
 ## Development
 
 ```bash
-make charts               # download the pinned chart bundle
+make verify               # all local quality gates
+make charts               # download and cosign-verify the chart bundle
 make manifests generate   # regenerate CRDs, RBAC, deepcopy
-make test                 # envtest
+make test                 # envtest with -race and shuffle
+make coverage             # controller coverage threshold
 make lint                 # golangci-lint
+make govulncheck          # Go vulnerability scan
+make shellcheck           # shellcheck hack scripts
+make helm-lint            # operator chart
+make helm-unittest        # operator chart unit tests
 make build                # manager binary
 make docker-build         # container image
-make helm-lint            # operator chart
 make test-e2e             # Kind e2e
 ```
+
+`make verify` is the CI-equivalent gate. It regenerates manifests, runs tests
+with the race detector, checks controller coverage at 75%, runs golangci-lint,
+helm lint, helm unit tests, shellcheck, govulncheck, and verifies that generated
+files and `go.mod`/`go.sum` are current.
 
 `make test` and `make build` require `helm`, `cosign`, and registry access for
 the chart bundle.

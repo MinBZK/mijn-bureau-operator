@@ -13,8 +13,8 @@ spec:
   policyTypes:
     - Ingress
     - Egress
+  {{- if and .Values.metrics.enabled .Values.networkPolicy.metricsIngress.enabled }}
   ingress:
-    {{- if and .Values.metrics.enabled .Values.networkPolicy.metricsIngress.enabled }}
     - ports:
         - protocol: TCP
           port: 8443
@@ -23,7 +23,7 @@ spec:
             {{- toYaml (.Values.networkPolicy.metricsIngress.namespaceSelector | default dict) | nindent 12 }}
           podSelector:
             {{- toYaml (.Values.networkPolicy.metricsIngress.podSelector | default dict) | nindent 12 }}
-    {{- end }}
+  {{- end }}
   egress:
     - to:
         - namespaceSelector:

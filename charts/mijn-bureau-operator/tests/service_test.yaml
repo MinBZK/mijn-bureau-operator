@@ -1,0 +1,21 @@
+suite: metrics service
+templates:
+  - templates/service.yaml
+tests:
+  - it: exposes the metrics port
+    asserts:
+      - isKind:
+          of: Service
+      - equal:
+          path: spec.ports[0].port
+          value: 8443
+      - equal:
+          path: spec.ports[0].targetPort
+          value: metrics
+
+  - it: is skipped when metrics are disabled
+    set:
+      metrics.enabled: false
+    asserts:
+      - hasDocuments:
+          count: 0
